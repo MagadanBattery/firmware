@@ -1,4 +1,7 @@
 {
-  "version": "1.0.2",
-  "url": "https://raw.githubusercontent.com/MagadanBattery/firmware/main/firmware.bin"
+    "notes":  "MagadanBattery Evolution 1.2.3",
+    "url":  "https://raw.githubusercontent.com/MagadanBattery/firmware/main/firmware.bin",
+    "version":  "1.2.3",
+    "size":  1602800,
+    "sha256":  "399BFEFBAE6236D7FF0E04E9C042D81AE35A485EC3C9F3F434C016E4ECC55E53"
 }
