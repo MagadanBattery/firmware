@@ -1,7 +1,7 @@
 {
-    "notes":  "MagadanBattery Evolution 1.2.3",
+    "version":  "1.2.4",
     "url":  "https://raw.githubusercontent.com/MagadanBattery/firmware/main/firmware.bin",
-    "version":  "1.2.3",
-    "size":  1602800,
-    "sha256":  "399BFEFBAE6236D7FF0E04E9C042D81AE35A485EC3C9F3F434C016E4ECC55E53"
+    "sha256":  "3A19C8312768214B8897FF5D9092F06245C10B32DD3FCDDBEB1EA2CC13D5ADBF",
+    "size":  1604080,
+    "notes":  "MagadanBattery Evolution 1.2.4 WiFi STABLE"
 }
