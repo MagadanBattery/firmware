@@ -1,7 +1,7 @@
 {
-    "version":  "1.2.4",
-    "url":  "https://raw.githubusercontent.com/MagadanBattery/firmware/main/firmware.bin",
-    "sha256":  "3A19C8312768214B8897FF5D9092F06245C10B32DD3FCDDBEB1EA2CC13D5ADBF",
-    "size":  1604080,
-    "notes":  "MagadanBattery Evolution 1.2.4 WiFi STABLE"
+    "version": "1.2.8",
+    "url": "https://raw.githubusercontent.com/MagadanBattery/firmware/main/ota-1.2.8.bin",
+    "sha256": "50aa74a93ec72a39f727f590f3ee140641f41d1a31ee57ce054c221a3ed67b8c",
+    "size": 1707840,
+    "notes": "Magadan Battery Evolution 1.2.8 STABLE CANDIDATE (EVOLUTION-128.1-SC)"
 }
