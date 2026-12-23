@@ -5,6 +5,7 @@
 #include "../drivers/HistoryStorage.h"
 #include "WeeklyHistory.h"
 #include "SmartOTA.h"
+#include "DriveDiagnostics.h"
 
 namespace Magadan {
 class LocalDashboard {
@@ -24,6 +25,7 @@ private:
     HistoryStorage storage_;
     WeeklyHistory weekly_;
     SmartOTA ota_;
+    DriveDiagnostics driveDiagnostics_;
     bool mutationAuthorized();
     void sendState();
     void sendSettings();

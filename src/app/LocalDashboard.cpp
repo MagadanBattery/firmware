@@ -41,6 +41,7 @@ void LocalDashboard::begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOu
     outputs_ = &outputs;
     storage_.begin(history_.data);
     weekly_.begin(storage_.available());
+    driveDiagnostics_.begin(storage_.available());
     ota_.begin(s,outputs);
     WiFi.mode(WIFI_AP);
     const uint64_t mac = ESP.getEfuseMac();
@@ -93,6 +94,7 @@ void LocalDashboard::begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOu
         server_.sendHeader("X-Magadan-Dropped",dropped?"1":"0");
         server_.send(200,"text/plain; charset=utf-8",String(payload));
     });
+    server_.on("/api/diagnostics", HTTP_GET, [this]() { if(authorize()) driveDiagnostics_.send(server_); });
     server_.on("/api/heat", HTTP_POST, [this]() { if (!authorize()) return; command(); });
     server_.on("/api/fault-reset", HTTP_POST, [this]() { if (!authorize()) return; resetFault(); });
     server_.on("/update",HTTP_GET,[this](){if(!authorize())return; server_.sendHeader("Cache-Control","no-store");server_.sendHeader("X-Frame-Options","DENY");server_.send_P(200,"text/html; charset=utf-8",smartOtaPage);});
@@ -305,6 +307,7 @@ void LocalDashboard::update() {
     const uint32_t now = millis();
     uint8_t duty[3];
     for(unsigned i=0;i<3;++i) duty[i]=outputs_->applied(i);
+    driveDiagnostics_.record(*s_, *permit_, duty, now);
     history_.record(*s_, *permit_, mask, duty, now);
     storage_.update(history_.data, now);
     weekly_.update(*s_,now);

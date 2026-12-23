@@ -13,6 +13,9 @@ constexpr uint8_t expectedProbeRoms[4][8] = {
 struct TemperatureSet {
     float bms[4] = {NAN, NAN, NAN, NAN};
     float probes[4] = {NAN, NAN, NAN, NAN}; // DS1 right, DS2 left, DS3 electronics, DS4 bottom
+    // Diagnostics only: sensor words in BMS wire order; never a heat permit.
+    int16_t bmsRaw[4] = {INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN};
+    uint8_t absentMask = 0xff;
     bool bmsFresh = false;
     bool probesFresh = false;
     bool probeRomsVerified = false;
@@ -53,6 +56,7 @@ struct BatteryState {
     bool chargeMosOn = false;
     bool dischargeMosOn = false;
     uint32_t frameAgeMs = UINT32_MAX;
+    uint32_t checksumErrors = 0, invalidFrames = 0;
 };
 struct InaState {
     float volts[3] = {NAN, NAN, NAN};

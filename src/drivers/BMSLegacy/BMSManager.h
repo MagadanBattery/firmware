@@ -14,6 +14,8 @@ float bms_getTemperature3();
 float bms_getTemperature4();
 int16_t bms_getRawTemperature(uint8_t index);
 uint8_t bms_getTemperatureAbsentMask();
+uint32_t bms_checksumErrorCount();
+uint32_t bms_invalidFrameCount();
 uint32_t bms_getLastFrameAgeMs();
 bool bms_isConnected();
 bool bms_linkUp();

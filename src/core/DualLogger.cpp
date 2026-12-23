@@ -18,7 +18,7 @@ bool permittedLine(const char* p) {
         "[INA]", "[SOURCE]", "[SOURCE AUTO]", "[CLIMATE]", "[SAFETY]",
         "[ZONES]", "[PWM]", "[PWM TIMER]", "[PWM PHASE]", "[PWM FAIL]",
         "[FAULT]", "[RESET]", "[HISTORY]", "[WEEK]", "[DS18B20]",
-        "[MAT TEMP]", "[TEMP COMP]", "[HEAT CURVE]", "[MagadanBattery]", "[ERROR]"
+        "[MAT TEMP]", "[DRIVE]", "[TEMP COMP]", "[HEAT CURVE]", "[MagadanBattery]", "[ERROR]"
     };
     if (strstr(p,"PASSWORD") || strstr(p,"password") || strstr(p,"MGD-") ||
         strstr(p,"Authorization") || strstr(p,"token=") || strstr(p,"api_key") ||

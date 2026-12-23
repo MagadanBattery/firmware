@@ -101,6 +101,7 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 <div class="monitor-pane">
 <div class="monitor-heading"><h2>Монитор ESP32</h2><small id="monitorStatus">Ожидание</small></div>
 <div class="monitor-tools"><button type="button" id="monitorPause">Пауза</button><button type="button" id="monitorClear">Очистить экран</button><button type="button" id="monitorCopy">Копировать</button><button type="button" id="monitorSave">TXT</button></div>
+<button type="button" id="monitorEvents">Журнал сбоев и поездки</button>
 <textarea id="monitorText" class="monitor-console" readonly spellcheck="false" aria-label="Диагностические логи"></textarea>
 <label for="commandDraft">Черновик команды PowerShell</label><textarea id="commandDraft" spellcheck="false" placeholder="Команды из GPT появятся здесь."></textarea>
 <button type="button" id="commandCopy">Копировать команду для ПК</button><small class="monitor-note" id="commandStatus">Ничего не выполняется автоматически.</small>
@@ -255,6 +256,8 @@ function monitorRender(){if(monitorPaused)return;const start=consoleBox.selectio
 consoleBox.addEventListener('blur',monitorRender);
 $('monitorPause').onclick=()=>{monitorPaused=!monitorPaused;put('monitorPause',monitorPaused?'Продолжить':'Пауза');if(!monitorPaused)monitorRender()};
 $('monitorClear').onclick=()=>{monitorBuffer='';consoleBox.value='';};
+$('monitorEvents').onclick=async()=>{if(monitorBusy)return;monitorBusy=true;const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);try{const r=await fetch('/api/diagnostics',{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);const log=await r.text();monitorPaused=true;put('monitorPause','Продолжить');consoleBox.value=log;consoleBox.scrollTop=consoleBox.scrollHeight;put('monitorStatus','Журнал сбоев','good')}catch{put('monitorStatus','Журнал недоступен','warn')}finally{clearTimeout(t);monitorBusy=false}};
+
 async function monitorRefresh(){
  if($('monitorPanel').hidden||monitorBusy)return;monitorBusy=true;
  const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),3500);

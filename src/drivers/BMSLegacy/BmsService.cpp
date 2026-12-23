@@ -57,6 +57,10 @@ void BmsService::update(SystemSnapshot& s) {
     s.battery.dischargeMosOn = bms_dischargeMos() == 1;
 
     const uint8_t absent = bms_getTemperatureAbsentMask();
+    s.temperatures.absentMask = absent;
+    for (uint8_t i=0;i<4;++i) s.temperatures.bmsRaw[i]=bms_getRawTemperature(i);
+    s.battery.checksumErrors=bms_checksumErrorCount();
+    s.battery.invalidFrames=bms_invalidFrameCount();
     s.temperatures.bms[0] = bms_getTemperature();
     s.temperatures.bms[1] = bms_getTemperature2();
     s.temperatures.bms[2] = bms_getTemperature3();

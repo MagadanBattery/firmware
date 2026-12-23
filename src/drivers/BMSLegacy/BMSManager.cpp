@@ -602,6 +602,8 @@ float bms_getTemperature3() { return currentTemps[2]; }
 float bms_getTemperature4() { return currentTemps[3]; }
 int16_t bms_getRawTemperature(uint8_t index) { return index < 4 ? currentRawTemps[index] : 0; }
 uint8_t bms_getTemperatureAbsentMask() { return currentTempAbsentMask; }
+uint32_t bms_checksumErrorCount() { return badChecksum; }
+uint32_t bms_invalidFrameCount() { return invalidFrames; }
 uint32_t bms_getLastFrameAgeMs() { return (!freshTelemetry || !connected || lastNotifyMs == 0) ? UINT32_MAX : millis() - lastNotifyMs; }
 uint8_t bms_getCellCount() { return currentCellCount; }
 float bms_getCellVoltage(uint8_t index) { return (index < 32 && cellDataValid) ? cellVoltages[index] : 0.0f; }
