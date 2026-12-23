@@ -16,19 +16,10 @@ struct TemperatureCompensation {
     bool inhibitHeat = false;
 };
 
-// Only extend agreement in the observed automotive high-offset case. Both
-// channels must still positively identify the SAME offset category. A 150 mV
-// limit covers the observed 128 mV difference (INA3221 has an 8 mV bus LSB).
-// This is not a relaxation of the independent absolute voltage limits.
-inline bool offsetChannelsAgree(const SystemSnapshot& s) {
-    const float a=s.ina.volts[0], b=s.ina.volts[1];
-    if (!isfinite(a) || !isfinite(b)) return false;
-    const float difference=fabsf(a-b);
-    if (difference<=0.10f) return true;
-    const float lo=fminf(a,b), hi=fmaxf(a,b);
-    return difference<=0.15f && s.externalSource==SourceState::Present &&
-        lo>=13.8f && hi<=14.8f &&
-        lo-s.battery.packVoltage>=0.67f && hi-s.battery.packVoltage<=1.50f;
+// The two INA channels measure separate points. Validate each bus voltage
+// independently; CH1-CH2 is diagnostic-only, never an interlock.
+inline bool inaBusVoltageValid(float v) {
+    return isfinite(v) && v>=11.0f && v<=14.8f;
 }
 
 inline TemperatureCompensation temperatureCompensation(const SystemSnapshot& s,
@@ -37,28 +28,30 @@ inline TemperatureCompensation temperatureCompensation(const SystemSnapshot& s,
     const auto& b = s.battery;
     const auto& t = s.temperatures;
     const auto& ina = s.ina;
-    out.delta = fminf(ina.volts[0], ina.volts[1]) - b.packVoltage;
-    const bool suspicious = !b.chargeMosOn && isfinite(out.delta) && out.delta > 0.57f;
+    const float d1=ina.volts[0]-b.packVoltage, d2=ina.volts[1]-b.packVoltage;
+    out.delta=fminf(d1,d2); // Lower independent delta, retained for diagnostics.
+    const float highDelta=fmaxf(d1,d2);
+    // Either positive offset indication still warrants the existing guard.
+    const bool suspicious = !b.chargeMosOn && isfinite(highDelta) && highDelta > 0.57f;
     bool valid = b.connected && b.frameFresh && b.frameAgeMs <= 2500 &&
         b.mosValid && t.bmsFresh && t.bmsAgeMs <= 2500 &&
         ina.fresh && now - ina.sampledMs <= 1250 &&
         !b.chargeMosOn && isfinite(b.currentA) && fabsf(b.currentA) <= 0.20f &&
         isfinite(b.packVoltage) && b.packVoltage >= 13.15f && b.packVoltage <= 13.30f &&
-        isfinite(ina.volts[0]) && isfinite(ina.volts[1]) &&
-        offsetChannelsAgree(s) &&
-        ina.volts[0] >= 11.0f && ina.volts[1] >= 11.0f &&
-        ina.volts[0] <= 14.8f && ina.volts[1] <= 14.8f;
+        inaBusVoltageValid(ina.volts[0]) && inaBusVoltageValid(ina.volts[1]);
     for (float v : t.bms) valid = valid && isfinite(v);
     if (!valid) {
         // Do not extrapolate the bench calibration to suspicious untested conditions.
         out.inhibitHeat = suspicious;
         return out;
     }
-    if (out.delta <= 0.57f) {
+    if (highDelta <= 0.57f) {
         out.correction = 0.0f;
         out.mode = "BASELINE";
     } else {
-        // Conservative additional cutback even within the ambiguous transition band.
+        // Preserve the conservative additional cutback whenever either point
+        // indicates a possible offset, including a mixed/transition observation.
+        // Only report the fixed correction when BOTH independently indicate it.
         // 8.2 C is a design margin from bench observations, not a certified bound.
         out.guardC = 8.2f;
         if (out.delta >= 0.67f) {

@@ -38,10 +38,12 @@ int main() {
     auto s=cold();
     SafetySupervisor safety;
     HeaterControl heat;
-    const float samples[][2]={{14.600f,14.536f},{14.456f,14.488f},{14.680f,14.552f}};
+    // Replay the three real states plus wider independent bus readings.
+    const float samples[][2]={{14.600f,14.536f},{14.456f,14.488f},{14.680f,14.552f},
+                              {14.720f,14.552f},{14.720f,14.592f},{14.680f,14.000f},{14.000f,14.680f}};
     bool allowed=false;
     for(uint32_t now=1000;now<=16000;now+=250) {
-        const auto& v=samples[(now/250)%3];
+        const auto& v=samples[(now/250)%(sizeof(samples)/sizeof(samples[0]))];
         s.ina.volts[0]=v[0];s.ina.volts[1]=v[1];
         const auto p=step(safety,s,now);
         const auto comp=temperatureCompensation(s,now);
@@ -52,11 +54,26 @@ int main() {
         heat.update(s,p,now);
     }
     assert(allowed && heat.duty[0] && heat.duty[1] && heat.duty[2]);
-    printf("Replay actual screenshots: heater permission continuous, PWM=%u,%u,%u\n",heat.duty[0],heat.duty[1],heat.duty[2]);
-    // Larger discrepancy, both channels beyond observed offset envelope, pack
-    // voltage outside calibration, and meaningful current must still inhibit.
-    auto bad=cold();bad.ina.volts[0]=14.720f;blocked(bad,HeatBlock::TempOffsetUnverified);
-    bad=cold();bad.ina.volts[0]=14.720f;bad.ina.volts[1]=14.592f;blocked(bad,HeatBlock::TempOffsetUnverified);
+    printf("Replay actual screenshots and wider INA readings: permission continuous, PWM=%u,%u,%u\n",heat.duty[0],heat.duty[1],heat.duty[2]);
+    // A wide difference is no longer an interlock. Independent out-of-range,
+    // stale and invalid readings, implausible calibration circumstances and
+    // real thermal faults still block. Mixed offset indications use the
+    // existing conservative guard, never a fabricated fixed correction.
+    auto mixed=cold();mixed.ina.volts[0]=14.68f;mixed.ina.volts[1]=13.70f;
+    mixed.ina.sampledMs=16500;
+    auto c=temperatureCompensation(mixed,16500);
+    assert(!c.inhibitHeat && fabsf(c.guardC-8.2f)<0.001f && !isfinite(c.correction));
+    assert(displayTemperatures(mixed,16500).mode==DisplayTempMode::Unknown);
+    const auto mp=step(safety,mixed,16500);assert(mp.allowed);
+    mixed.temperatures.bms[0]=32.0f;blocked(mixed,HeatBlock::OverTemperature);
+    auto normal=cold();normal.ina.volts[0]=13.1f;normal.ina.volts[1]=13.6f;
+    normal.ina.sampledMs=1000;
+    assert(displayTemperatures(normal,1000).mode==DisplayTempMode::Baseline);
+    auto wide=cold();wide.ina.volts[0]=14.68f;wide.ina.volts[1]=14.0f;
+    wide.ina.sampledMs=1000;uint8_t duty[3]={72,72,72};
+    assert(isfinite(estimatedHeaterW(wide,duty,1000)));
+    auto bad=cold();bad.ina.volts[0]=10.9f;blocked(bad,HeatBlock::TempOffsetUnverified);
+    bad=cold();bad.ina.volts[1]=NAN;blocked(bad,HeatBlock::TempOffsetUnverified);
     bad=cold();bad.battery.packVoltage=13.31f;blocked(bad,HeatBlock::TempOffsetUnverified);
     bad=cold();bad.battery.currentA=0.25f;blocked(bad,HeatBlock::TempOffsetUnverified);
     bad=cold();bad.ina.volts[0]=14.82f;blocked(bad,HeatBlock::TempOffsetUnverified);
@@ -76,7 +93,7 @@ int main() {
     bad=cold();bad.battery.chargeMosOn=true;bad.ina.volts[2]=2.9f;blocked(bad,HeatBlock::PowerFault);
     // A real fault stops an already running heater; no debounce of faults.
     s=cold();s.ina.volts[0]=14.82f;
-    const auto p=step(safety,s,16250);assert(!p.allowed);
-    heat.update(s,p,16250);for(auto duty:heat.duty)assert(duty==0);
+    const auto p=step(safety,s,16750);assert(!p.allowed);
+    heat.update(s,p,16750);for(auto duty:heat.duty)assert(duty==0);
     puts("Safety regression: missing/stale temp, INA/offset, high temp, profile, source, MOS, manual STOP, instant PWM OFF PASS");
 }

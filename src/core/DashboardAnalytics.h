@@ -27,16 +27,14 @@ inline DisplayTemperatures displayTemperatures(const SystemSnapshot& s, uint32_t
     else if (!strcmp(comp.mode,"OFFSET_CANDIDATE")) out.mode = DisplayTempMode::Offset;
     else if (b.chargeMosOn) out.mode = DisplayTempMode::RawCharging;
     else {
-        // Advisory display only. With fresh, agreeing INA channels, a normal
-        // voltage difference is evidence against the observed offset. Do not
+        // Advisory display only. With fresh INA channels, independently normal
+        // voltage deltas are evidence against the observed offset. Do not
         // extrapolate the offset through the ambiguous 0.57..0.67 V band.
         const auto& ina=s.ina;
         const float d1=ina.volts[0]-b.packVoltage, d2=ina.volts[1]-b.packVoltage;
         if (!comp.inhibitHeat && b.mosValid && ina.fresh && now-ina.sampledMs<=1250 &&
             b.packVoltage>=10.0f && b.packVoltage<=14.6f &&
-            ina.volts[0]>=11.0f && ina.volts[0]<=14.8f &&
-            ina.volts[1]>=11.0f && ina.volts[1]<=14.8f &&
-            fabsf(ina.volts[0]-ina.volts[1])<=0.10f &&
+            inaBusVoltageValid(ina.volts[0]) && inaBusVoltageValid(ina.volts[1]) &&
             d1>=-0.55f && d1<=0.57f && d2>=-0.55f && d2<=0.57f)
             out.mode=DisplayTempMode::RawNormal;
     }
@@ -58,9 +56,7 @@ inline const char* displayModeName(DisplayTempMode mode) {
 inline float estimatedHeaterW(const SystemSnapshot& s, const uint8_t (&duty)[3], uint32_t now) {
     if (!(duty[0] || duty[1] || duty[2])) return 0.0f;
     if (!s.ina.fresh || now - s.ina.sampledMs > 1250 ||
-        !isfinite(s.ina.volts[0]) || !isfinite(s.ina.volts[1]) ||
-        !offsetChannelsAgree(s) ||
-        s.ina.volts[1]<11.0f || s.ina.volts[1]>14.8f) return NAN;
+        !inaBusVoltageValid(s.ina.volts[0]) || !inaBusVoltageValid(s.ina.volts[1])) return NAN;
     constexpr float nominalV=12.0f;
     constexpr float nominalW[3]={13.0f,13.0f,60.0f};
     const float ratio=s.ina.volts[1]/nominalV;
