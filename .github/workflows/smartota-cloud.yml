@@ -7,27 +7,27 @@ on:
         description: Firmware build number
         required: true
         type: string
-        default: "3"
+        default: "5"
       run_id:
         description: Verified compile run ID
         required: true
         type: string
-        default: "51230311918"
+        default: "51318227076"
       artifact_id:
         description: Exact artifact ID
         required: true
         type: string
-        default: "17620071687"
+        default: "17655158591"
       commit_sha:
         description: Exact source commit SHA
         required: true
         type: string
-        default: "7001cc449ad40069791f9da689de4174af6649bf"
+        default: "a51018c67f645549a1d519fd167427c61dbde626"
       archive_sha256:
         description: Exact archive SHA256
         required: true
         type: string
-        default: "0d7ac80ea6adda8a29f994ae598c10a4159c15f61c1b682c5c091ecd714547a9"
+        default: "bc4d17ab69d267172e8a7023e8b31fd0862b4413626b9e9e9226922c4a946151"
       dry_run:
         description: Verify signature only (no release)
         type: boolean
