@@ -65,8 +65,7 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 <div class="metric"><small>Мощность батареи</small><strong id="w">—</strong></div></div>
 <div class="grid">
 <section><div class="between"><h2>Температура</h2><span class="tag">°C</span></div>
-<h3>Ячейки · показания BMS</h3><div class="cells" id="cells"></div>
-<div class="muted" id="tempEstimate" style="margin-top:8px;overflow-wrap:anywhere" hidden></div>
+<h3>Ячейки</h3><div class="cells" id="cells"></div>
 <h3>Зоны нагрева</h3><div id="zones"></div>
 </section>
 <div class="side"><section><div class="between"><h2>Подогрев</h2><span class="tag" id="mode">—</span></div>
@@ -144,17 +143,12 @@ function render(s){
  put('uptime','Время работы '+clock(s.ms));
  put('soc',fmt(s.soc,0,'%'));$('ring').style.setProperty('--soc',(s.soc||0)+'%');
  put('v',fmt(s.v,2,' В'));put('a',fmt(s.a,2,' А'));put('w',fmt(s.w,1,' Вт'));
- // The cells always display the received sensor values, not the estimate.
- const cells=t.slice(0,4).map(v=>s.fresh&&Number.isFinite(v)?v:null);
- const note=$('tempEstimate');
- const offset=Number.isFinite(s.correction)&&s.correction!==0;
- const unknown=s.fresh&&cells.some(Number.isFinite)&&!Number.isFinite(s.correction);
- note.hidden=!offset&&!unknown;
- put('tempEstimate',offset?'Расчётная мин. температура ≈ '+temp(s.estimatedMin)+' · поправка не является измерением':unknown?'Поправка не подтверждена; показаны исходные данные BMS.':'','muted');
+ // Show one temperature per cell, with the validated-mode correction only.
+ const cells=t.slice(0,4).map(v=>s.fresh?cellValue(v,s.correction):null);
  const min=Math.min(...cells.filter(Number.isFinite));
  for(let i=0;i<4;i++){
   put('c'+i,fmt(cells[i]));
-  $('c'+i).title=Number.isFinite(cells[i])?'Показание датчика BMS без поправки':'Нет достоверного измерения';
+  $('c'+i).title=Number.isFinite(cells[i])?'Температура с учётом расчётной поправки':'Нет достоверного измерения';
   $('c'+i).parentElement.className='cell'+(Number.isFinite(cells[i])&&cells[i]>=40?' bad':cells[i]===min&&min<=10?' cold':'');
  }
  put('heaterW',fmt(s.heaterW,1,' Вт'));
@@ -216,7 +210,7 @@ $('overviewTab').onclick=()=>switchTab('overview');$('chartsTab').onclick=()=>sw
 function zoomBy(f){zoom=Math.max(1,Math.min(period/60,zoom*f));cursorX=null;draw()}
 $('zoomIn').onclick=()=>zoomBy(1.5);$('zoomOut').onclick=()=>zoomBy(1/1.5);$('liveChart').onclick=()=>{pinnedEnd=null;zoom=1;cursorX=null;draw()};
 function sampleTime(s){return s.receivedAt||Date.now()}
-function capture(s){const now=sampleTime(s);archiveAnchor={boot:s.boot,ms:s.ms,at:now};if(now-lastLive<9000&&liveRows.length)return;lastLive=now;liveRows.push([now,...s.t.slice(0,4).map(v=>s.fresh?v:null),s.t[8],s.t[9],s.humidity,s.v,s.a,s.w,s.soc,...s.ina,...s.pwm.map(v=>Number.isFinite(v)?(v===255?100:v*100/256):null),s.heaterW]);while(liveRows.length>8640)liveRows.shift();draw()}
+function capture(s){const now=sampleTime(s);archiveAnchor={boot:s.boot,ms:s.ms,at:now};if(now-lastLive<9000&&liveRows.length)return;lastLive=now;liveRows.push([now,...s.t.slice(0,4).map(v=>s.fresh?cellValue(v,s.correction):null),s.t[8],s.t[9],s.humidity,s.v,s.a,s.w,s.soc,...s.ina,...s.pwm.map(v=>Number.isFinite(v)?(v===255?100:v*100/256):null),s.heaterW]);while(liveRows.length>8640)liveRows.shift();draw()}
 function axisRange(rows,ids,unit){
  let lo=Infinity,hi=-Infinity;
  if(unit==='%')return {lo:0,hi:100,step:25,digits:0,data:rows.some(r=>ids.some(i=>Number.isFinite(r[i+1])))};
@@ -229,7 +223,7 @@ function axisRange(rows,ids,unit){
  return {lo:bottom,hi:top,step,digits:Math.min(3,Math.max(0,Math.ceil(-Math.log10(step))+((step/Math.pow(10,Math.floor(Math.log10(step)))===2.5)?1:0))),data}
 }
 function rowsForChart(start,end){
- const a=archiveAnchor,archive=!a?[]:historyData.samples.filter(r=>r[11]===a.boot&&r[0]<=a.ms).map(r=>[a.at-(a.ms-r[0]),...r.slice(1,5).map(v=>Number.isFinite(v)?v/10:null),...[r[9],r[10]].map(v=>Number.isFinite(v)?v/10:null)]);
+ const a=archiveAnchor,archive=!a?[]:historyData.samples.filter(r=>r[11]===a.boot&&r[0]<=a.ms).map(r=>[a.at-(a.ms-r[0]),...r.slice(1,5).map(v=>cellValue(v,r[13],10)),...[r[9],r[10]].map(v=>Number.isFinite(v)?v/10:null)]);
  return archive.filter(r=>!liveRows.length||r[0]<liveRows[0][0]).concat(liveRows).filter(r=>r[0]>=start&&r[0]<=end).sort((a,b)=>a[0]-b[0])
 }
 function draw(){
