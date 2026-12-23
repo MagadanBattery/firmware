@@ -1,0 +1,194 @@
+name: SmartOTA - cloud signing
+run-name: SmartOTA build ${{ inputs.build_number }} from run ${{ inputs.run_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: Firmware build number
+        required: true
+        type: string
+        default: "2"
+      run_id:
+        description: Verified compile run ID
+        required: true
+        type: string
+        default: "51210462669"
+      artifact_id:
+        description: Exact artifact ID
+        required: true
+        type: string
+        default: "17612540185"
+      commit_sha:
+        description: Exact source commit SHA
+        required: true
+        type: string
+        default: "78e7dc12a729b9b1c82c670bd1a3dd2245912ec9"
+      archive_sha256:
+        description: Exact archive SHA256
+        required: true
+        type: string
+        default: "9d90e47e41d1dd3acd992ba851fc1691768822de6e16829018034ea38b93cbe0"
+      dry_run:
+        description: Verify signature only (no release)
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: smartota-cloud-sign
+  cancel-in-progress: false
+jobs:
+  sign:
+    # Only the owner on the default branch, after explicit environment review.
+    if: github.repository == 'MagadanBattery/firmware' && github.ref == 'refs/heads/main' && github.actor == 'MagadanBattery' && github.triggering_actor == 'MagadanBattery'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: smartota-cloud-sign-v1
+    permissions:
+      contents: write
+      actions: read
+    env:
+      RUN_ID: ${{ inputs.run_id }}
+      ARTIFACT_ID: ${{ inputs.artifact_id }}
+      COMMIT_SHA: ${{ inputs.commit_sha }}
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
+      EXPECTED_PUBLIC_MODULUS: q0ywgJvr3ZTPdAv1ilZm0ka7J0f5tCFpK7dzXpd9WVJt83bod/zYBrSC/DAi9EhESbP2Nn7x8O/5XZxmahSU3pc/xog07aZhTn/ZwWezupHWX9aBp+uko2r07h+zFV9IcMwHAQq9kCWUSqJwhVVI99527mhrxWEv73mzyxlrteQQ1TEhREA4bTCWSR87f9dZpTUbFOKPS2pNbYOxO+VzHVqdcd0HRgXVoP8C/izcyzgNKCmZ2bzLJoZmCoDRxaR/0cQ90O6gJ/WOcc7oN7aFR//vzlVjxbABL4Ieomo2AXi6ydEIbA3oremEI873cNRjcUmXjLUBDs+hzjv2D89TtBiVwDCsgJfsj/ulYjhyrLTI7G4v4OIJbVymCLfKm9JhO8SnLMHfhVBsen3CP/zn6/0ztIFjx/cyibAx+RwHv94MEYz/b8cq9W9arBzO7LGDaLM9kI3C6kbb0VQIaWDqFEtVMSSdBuCJ6qbthHzPjek0hHoNDDVwiyM/YGqnAmoF
+    steps:
+      - name: Verify and download the exact successful build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os, re, json, subprocess, base64, hashlib, zipfile, pathlib
+          def need(test, message):
+              if not test:
+                  raise SystemExit(message)
+          def api(path):
+              return json.loads(subprocess.check_output(["gh","api","--method","GET",path]))
+          repo = "MagadanBattery/firmware"
+          run_id, artifact_id, commit, digest, build_s = [os.environ[v] for v in ("RUN_ID","ARTIFACT_ID","COMMIT_SHA","ARCHIVE_SHA256","BUILD_NUMBER")]
+          need(all(re.fullmatch(r"[1-9][0-9]{0,19}", x) for x in (run_id,artifact_id,build_s)), "Invalid run/artifact/build")
+          need(bool(re.fullmatch(r"[a-f0-9]{40}",commit) and re.fullmatch(r"[a-f0-9]{64}",digest)), "Invalid commit/digest")
+          build=int(build_s)
+          need(2 <= build <= 2147483647,"Invalid build")
+          run=api(f"repos/{repo}/actions/runs/{run_id}")
+          need(str(run["id"])==run_id and run["workflow_id"]==464719202 and run["status"]=="completed" and run["conclusion"]=="success" and run["head_branch"]=="dev6-build" and run["head_sha"]==commit and run["head_repository"]["full_name"]==repo and run["repository"]["full_name"]==repo and run["event"] in ("push","workflow_dispatch"),"Unexpected CI run")
+          artifacts=api(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100")["artifacts"]
+          matches=[a for a in artifacts if str(a["id"])==artifact_id]
+          need(len(matches)==1,"Artifact missing")
+          a=matches[0]
+          need(a["name"]==f"magadanbattery-dev6-build-{build}-unsigned" and not a["expired"] and a["digest"]=="sha256:"+digest and 0<a["size_in_bytes"]<=8388608,"Artifact metadata mismatch")
+          header=api(f"repos/{repo}/contents/include/SmartOTAVersion.h?ref={commit}")
+          version=base64.b64decode(header["content"]).decode()
+          need(re.search(r"(?m)^\s*#define\s+MB_OTA_BUILD\s+"+str(build)+r"\s*$",version) is not None,"Source build mismatch")
+          keyheader=api(f"repos/{repo}/contents/include/SmartOTAKey.h?ref={commit}")
+          sourcekey=base64.b64decode(keyheader["content"]).decode()
+          m=re.search(r"MB_OTA_MODULUS\[\]\s*=\s*\{([^}]+)\}",sourcekey)
+          e=re.search(r"MB_OTA_EXPONENT\[\]\s*=\s*\{([^}]+)\}",sourcekey)
+          need(m is not None and e is not None,"Source public key unavailable")
+          def cbytes(m):
+              return bytes(int(x,16) for x in re.findall(r"0x([a-fA-F0-9]{2})(?![a-fA-F0-9])",m.group(1)))
+          need(base64.b64encode(cbytes(m)).decode()==os.environ["EXPECTED_PUBLIC_MODULUS"] and cbytes(e)==b"\x01\x00\x01","Source public key changed")
+          p=pathlib.Path("verified"); p.mkdir(mode=0o700,exist_ok=False)
+          # Never extract arbitrary paths or run code from the candidate artifact.
+          with (p/"candidate.zip").open("xb") as f:
+              proc=subprocess.Popen(["gh","api","--method","GET",f"repos/{repo}/actions/artifacts/{artifact_id}/zip"],stdout=subprocess.PIPE)
+              total=0
+              try:
+                  for chunk in iter(lambda:proc.stdout.read(32768),b""):
+                      total+=len(chunk)
+                      need(total<=a["size_in_bytes"],"Artifact oversized")
+                      f.write(chunk)
+              finally:
+                  proc.stdout.close()
+                  if total>a["size_in_bytes"]:
+                      proc.terminate()
+                  code=proc.wait()
+              need(code==0 and total==a["size_in_bytes"],"Artifact download failed")
+          need(hashlib.sha256((p/"candidate.zip").read_bytes()).hexdigest()==digest,"Archive SHA256 mismatch")
+          with zipfile.ZipFile(p/"candidate.zip") as z:
+              expected={"smartota-v2.bin","SHA256SUMS.txt","build-info.txt"}
+              need(len(z.infolist())==3 and set(z.namelist())==expected,"Unexpected ZIP files")
+              need(65536<=z.getinfo("smartota-v2.bin").file_size<=6553600 and all(z.getinfo(n).file_size<=4096 for n in expected-{"smartota-v2.bin"}),"Invalid ZIP sizes")
+              firmware=z.read("smartota-v2.bin")
+              h=hashlib.sha256(firmware).hexdigest()
+              need(firmware[0]==0xe9 and z.read("SHA256SUMS.txt").decode().strip() in (h+"  smartota-v2.bin",h+" *smartota-v2.bin"),"Firmware digest or image header mismatch")
+              need(z.read("build-info.txt").decode().strip().replace("\r\n","\n")==f"commit={commit}\nbuild={build}\nUNSIGNED CANDIDATE - DO NOT PUBLISH AS OTA RELEASE","Build info mismatch")
+              (p/"smartota-v2.bin").write_bytes(firmware)
+          (p/"candidate.zip").unlink()
+          (p/"verified.json").write_text(json.dumps({"build":build,"size":len(firmware),"sha256":h,"commit":commit}))
+          print(f"Verified build {build}, commit {commit}, SHA256 {h}")
+          PY
+      - name: Sign and verify with the protected key
+        env:
+          SMARTOTA_KEY_XML_B64: ${{ secrets.SMARTOTA_KEY_XML_B64 }}
+        run: |
+          python3 - <<'PY'
+          import os, json, base64, hashlib, pathlib, tempfile, subprocess, xml.etree.ElementTree as ET
+          def need(test, msg):
+              if not test: raise SystemExit(msg)
+          def der(tag, data):
+              n=len(data)
+              if n<128: size=bytes([n])
+              else:
+                  nbytes=n.to_bytes((n.bit_length()+7)//8,"big")
+                  size=bytes([128+len(nbytes)])+nbytes
+              return bytes([tag])+size+data
+          def integer(n):
+              v=n.lstrip(b"\x00") or b"\x00"
+              if v[0]&128: v=b"\x00"+v
+              return der(2,v)
+          p=pathlib.Path("verified")
+          meta=json.loads((p/"verified.json").read_text())
+          firmware=(p/"smartota-v2.bin").read_bytes()
+          need(len(firmware)==meta["size"] and hashlib.sha256(firmware).hexdigest()==meta["sha256"],"Verified file modified")
+          secret=os.environ.pop("SMARTOTA_KEY_XML_B64","")
+          need(bool(secret),"Signing secret is absent")
+          try:
+              xml=ET.fromstring(base64.b64decode(secret.strip(),validate=True))
+              names=("Modulus","Exponent","D","P","Q","DP","DQ","InverseQ")
+              vals=[base64.b64decode(xml.findtext(n),validate=True) for n in names]
+          except Exception:
+              raise SystemExit("Invalid signing key format")
+          need(len(vals[0])==384 and base64.b64encode(vals[0]).decode()==os.environ["EXPECTED_PUBLIC_MODULUS"] and vals[1]==b"\x01\x00\x01","Signing key does not match device")
+          key=der(48, integer(b"\x00")+b"".join(integer(v) for v in vals))
+          payload=json.dumps(dict(schema=2,target="MagadanBattery-2-ESP32S3-N16R8",build=meta["build"],size=meta["size"],sha256=meta["sha256"],notes="MagadanBattery DEV6 build "+str(meta["build"])+". Cloud signed; operator review required."),separators=(",",":"),ensure_ascii=True)
+          with tempfile.TemporaryDirectory() as d:
+              d=pathlib.Path(d)
+              k=d/"key.der"; k.write_bytes(key); k.chmod(0o600)
+              body=d/"payload"; body.write_bytes(payload.encode())
+              sig=d/"signature"; pub=d/"public.pem"
+              def openssl(*cmd):
+                  subprocess.run(["openssl",*map(str,cmd)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+              openssl("pkey","-inform","DER","-in",k,"-pubout","-out",pub)
+              openssl("dgst","-sha256","-keyform","DER","-sign",k,"-out",sig,body)
+              openssl("dgst","-sha256","-verify",pub,"-signature",sig,body)
+              signature=sig.read_bytes()
+              need(len(signature)==384,"Unexpected RSA signature")
+              (p/"smartota-v2.json").write_text(json.dumps(dict(payload=payload,signature=base64.b64encode(signature).decode()),separators=(",",":")))
+          print("RSA-3072 SHA256 signature verified; device public key matched.")
+          PY
+      - name: Create signed draft (never publish automatically)
+        if: ${{ ! inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, re
+          meta=json.load(open("verified/verified.json"))
+          repo="MagadanBattery/firmware"
+          releases=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/releases?per_page=100"]))
+          if len(releases)>=100: raise SystemExit("Release history requires manual review")
+          for r in releases:
+              m=re.fullmatch(r"mb2-([0-9]+)",r["tag_name"])
+              if m and int(m[1])>=meta["build"]: raise SystemExit("Build must be newer than all existing releases/drafts")
+          tag=f"mb2-{meta['build']}"
+          refs=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/git/matching-refs/tags/{tag}"]))
+          if any(r["ref"]=="refs/tags/"+tag for r in refs): raise SystemExit("Tag already exists")
+          subprocess.run(["gh","release","create",tag,"verified/smartota-v2.bin","verified/smartota-v2.json","--draft","--repo",repo,"--target",meta["commit"],"--title",f"MagadanBattery 2.0 build {meta['build']}","--notes","Cloud signed. Review before publishing. SHA256: "+meta["sha256"]],check=True)
+          PY
+      - name: Result
+        if: ${{ inputs.dry_run }}
+        run: echo "Cloud key and exact artifact verified. No release created or published."
