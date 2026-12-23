@@ -1,0 +1,86 @@
+#pragma once
+#include <math.h>
+#include <stdint.h>
+#include <string.h>
+
+namespace Magadan {
+// Fixed DS1..DS4 ROM slots on GPIO4, independent of discovery order.
+constexpr uint8_t expectedProbeRoms[4][8] = {
+        {0x28,0xB1,0x50,0x0D,0,3,0x24,0x31},
+        {0x28,0x25,0x77,0x0D,0,3,0x24,0xF5},
+        {0x28,0x73,0x4C,0x0D,0,3,0x24,0x9D},
+        {0x28,0x3F,0x82,0x0D,0,3,0x24,0x15}};
+struct TemperatureSet {
+    float bms[4] = {NAN, NAN, NAN, NAN};
+    float probes[4] = {NAN, NAN, NAN, NAN}; // DS1 right, DS2 left, DS3 electronics, DS4 bottom
+    bool bmsFresh = false;
+    bool probesFresh = false;
+    bool probeRomsVerified = false;
+    uint8_t detectedProbeCount = 0;
+    uint8_t probeRoms[4][8] = {};
+    bool probeRomValid[4] = {false, false, false, false};
+    uint32_t probeSequence[4] = {};
+    uint32_t bmsAgeMs = UINT32_MAX;
+    uint32_t probesAgeMs = UINT32_MAX;
+    bool matchesRom(unsigned i) const {
+        return i < 4 && probeRomValid[i] &&
+            memcmp(probeRoms[i], expectedProbeRoms[i], sizeof(probeRoms[i])) == 0;
+    }
+};
+struct BatteryState {
+    bool bleConnected = false;
+    bool mosValid = false;
+    int8_t chargerFlag = -1;
+    float mosC = NAN;
+    float mosTripC = NAN;
+    float mosRecoveryC = NAN;
+    float capacityPct = NAN;
+    float packVoltage = NAN;
+    float currentA = NAN;
+    float soc = NAN;
+    float cellMinV = NAN;
+    float cellMaxV = NAN;
+    float cellUvpV = NAN;
+    float cellOvpV = NAN;
+    bool cellVoltageLimitsValid = false;
+    uint8_t cellCount = 0;
+    bool connected = false;
+    bool frameFresh = false;
+    bool baseProfileVerified = false;
+    bool cellLimitsApproved = false;
+    bool profileVerified = false;  // Aggregate for diagnostics only.
+    const char* profileWarning = nullptr;
+    bool chargeMosOn = false;
+    bool dischargeMosOn = false;
+    uint32_t frameAgeMs = UINT32_MAX;
+};
+struct InaState {
+    float volts[3] = {NAN, NAN, NAN};
+    bool fresh = false;
+    uint32_t sampledMs = 0;
+};
+enum class SourceState : uint8_t { Unknown, Absent, Present, Confirming, Fault };
+struct SystemSnapshot {
+    TemperatureSet temperatures;
+    BatteryState battery;
+    InaState ina;
+    // Automatic mode request, never a hardware permit. HEAT OFF pauses this boot.
+    bool heatingEnabled = true;
+    bool faultResetRequested = false;
+    bool faultStorageReady = true;
+    bool driverReady = false;
+    SourceState externalSource = SourceState::Unknown;
+    bool environmentFresh = false;
+    float environmentC = NAN;
+    float environmentTemp = NAN;
+    float humidityPct = NAN;
+    float dewPointC = NAN;
+    float minimumSurfaceC = NAN;
+    float condensationMarginC = NAN;
+    const char* condensationRisk = "UNKNOWN";
+    bool otaInProgress = false;
+    bool resetLock = false;
+};
+}
+
+

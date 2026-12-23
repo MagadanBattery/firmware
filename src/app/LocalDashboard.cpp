@@ -1,0 +1,314 @@
+#include "LocalDashboard.h"
+#include "DualLogger.h"
+#include "../drivers/BMSLegacy/BMSManager.h"
+#include "DashboardPage.h"
+#include "SmartOTAPage.h"
+#include "../core/SourceMonitor.h"
+#include <ArduinoJson.h>
+#include <WiFi.h>
+#include <esp_system.h>
+#include "../core/ManualHeatStop.h"
+
+namespace Magadan {
+namespace {
+String randomKey() {
+    char key[17];
+    snprintf(key, sizeof(key), "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
+    return String(key);
+}
+
+}
+
+bool LocalDashboard::authorize() {
+    // When STA is enabled for GitHub, no dashboard access from the upstream LAN.
+    if(server_.client().localIP()!=WiFi.softAPIP()){server_.send(403);return false;}
+    if (server_.authenticate("MagadanBattery", accessPassword_.c_str())) {
+        return true;
+    }
+    server_.requestAuthentication(BASIC_AUTH, "MagadanBattery");
+    return false;
+}
+
+bool LocalDashboard::mutationAuthorized() {
+    if(!authorize())return false;
+    const String host=server_.hostHeader(), address=WiFi.softAPIP().toString();
+    if((host!=address&&host!=address+":80")||token_.isEmpty()||server_.header("X-Magadan-Token")!=token_){server_.send(403);return false;}
+    return true;
+}
+void LocalDashboard::begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOutputs& outputs) {
+    s_ = &s;
+    permit_ = &permit;
+    outputs_ = &outputs;
+    storage_.begin(history_.data);
+    weekly_.begin(storage_.available());
+    ota_.begin(s,outputs);
+    WiFi.mode(WIFI_AP);
+    const uint64_t mac = ESP.getEfuseMac();
+    char serial[17];
+    snprintf(serial, sizeof(serial), "MGD-%012llX",
+             static_cast<unsigned long long>(mac & 0xFFFFFFFFFFFFULL));
+
+    const String key(serial);
+    accessPassword_ = key;
+    if (!WiFi.softAP("Magadan Battery", key.c_str())) {
+        Serial.println("[WIFI] AP failed");
+        return;
+    }
+    Serial.printf("[SERIAL] %s\n", key.c_str());
+    Serial.println("[WIFI] SSID: Magadan Battery");
+    Serial.printf("[WIFI] PASSWORD: %s\n", key.c_str());
+    Serial.println("[WEB] USERNAME: MagadanBattery");
+    Serial.printf("[WEB] PASSWORD: %s\n", key.c_str());
+    Serial.printf("[WIFI] IP: %s\n", WiFi.softAPIP().toString().c_str());
+    token_ = randomKey();
+    const char* headers[] = {"X-Magadan-Token"};
+    server_.collectHeaders(headers, 1);
+    server_.on("/", HTTP_GET, [this]() { if (!authorize()) return;
+        server_.sendHeader("Cache-Control", "no-store");
+        server_.sendHeader("X-Frame-Options", "DENY");
+        server_.send_P(200, "text/html; charset=utf-8", dashboardPage);
+    });
+    server_.on("/api/state", HTTP_GET, [this]() { if (!authorize()) return; sendState(); });
+    server_.on("/api/bms-settings", HTTP_GET, [this]() { if (!authorize()) return; sendSettings(); });
+    server_.on("/api/history", HTTP_GET, [this]() { if (!authorize()) return; sendHistory(); });
+    // Diagnostic output only. No shell, no remote device commands.
+    server_.on("/api/monitor", HTTP_GET, [this]() {
+        if (!authorize()) return;
+        const uint32_t boot = history_.data.boot;
+        uint32_t since = 0;
+        const String cursor = server_.arg("since");
+        if (cursor.length() > 10) { server_.send(400); return; }
+        if (server_.arg("boot") == String(boot) && cursor.length()) {
+            char* end = nullptr;
+            const unsigned long long parsed = strtoull(cursor.c_str(), &end, 10);
+            if (!end || *end || parsed > 0xffffffffULL || cursor[0]=='-') { server_.send(400); return; }
+            since=static_cast<uint32_t>(parsed);
+        }
+        static char payload[2049];
+        uint32_t next=0; bool dropped=false;
+        Log.monitorRead(since,payload,sizeof(payload),next,dropped);
+        server_.sendHeader("Cache-Control","no-store");
+        server_.sendHeader("X-Magadan-Boot",String(boot));
+        server_.sendHeader("X-Magadan-Next",String(next));
+        server_.sendHeader("X-Magadan-Dropped",dropped?"1":"0");
+        server_.send(200,"text/plain; charset=utf-8",String(payload));
+    });
+    server_.on("/api/heat", HTTP_POST, [this]() { if (!authorize()) return; command(); });
+    server_.on("/api/fault-reset", HTTP_POST, [this]() { if (!authorize()) return; resetFault(); });
+    server_.on("/update",HTTP_GET,[this](){if(!authorize())return; server_.sendHeader("Cache-Control","no-store");server_.sendHeader("X-Frame-Options","DENY");server_.send_P(200,"text/html; charset=utf-8",smartOtaPage);});
+    server_.on("/api/ota",HTTP_GET,[this](){if(authorize())ota_.state(server_);});
+    server_.on("/api/ota/wifi",HTTP_POST,[this](){if(!mutationAuthorized())return;if(s_->resetLock){server_.send(409);return;}ota_.connect(server_);});
+    server_.on("/api/ota/action",HTTP_POST,[this](){if(!mutationAuthorized())return;if(s_->resetLock){server_.send(409);return;}ota_.action(server_);});
+    server_.on("/api/week",HTTP_GET,[this](){if(authorize())weekly_.send(server_);});
+    server_.on("/api/clock",HTTP_POST,[this](){if(!mutationAuthorized())return; const String epoch=server_.arg("epoch");char* end=nullptr;unsigned long long t=strtoull(epoch.c_str(),&end,10);if(!end||*end||!weekly_.sync(t)){server_.send(400);return;}server_.send(204);});
+    server_.begin();
+    active_ = true;
+}
+
+void LocalDashboard::resetFault() {
+    const String host = server_.hostHeader();
+    const String address = WiFi.softAPIP().toString();
+    if ((host != address && host != address + ":80") || token_.isEmpty() ||
+        server_.header("X-Magadan-Token") != token_) { server_.send(403); return; }
+    if (s_->otaInProgress || s_->resetLock) { server_.send(409); return; }
+    s_->resetLock=true;
+    outputs_->allOff();
+    s_->faultResetRequested = true;
+    token_ = randomKey();
+    server_.send(204);
+}
+
+void LocalDashboard::sendSettings() {
+    // Only the existing whitelist of decoded fields. No BLE commands or credentials.
+    server_.sendHeader("Cache-Control", "no-store");
+    if (!bms_hasSettings() || !s_->battery.frameFresh) {
+        server_.send(503);
+        return;
+    }
+    const String json = bms_getSettingsJson();
+    if (json.isEmpty() || !bms_hasSettings()) {
+        server_.send(503);
+        return;
+    }
+    server_.send(200, "application/json", json);
+}
+
+void LocalDashboard::command() {
+    const String host = server_.hostHeader();
+    const String address = WiFi.softAPIP().toString();
+    if ((host != address && host != address + ":80") || token_.isEmpty() ||
+        server_.header("X-Magadan-Token") != token_) {
+        server_.send(403);
+        return;
+    }
+    const String value = server_.arg("enabled");
+    if (value != "0" && value != "1") {
+        server_.send(400);
+        return;
+    }
+    if (value == "1" && (!outputs_->ready() || s_->resetLock || s_->otaInProgress)) {
+        server_.send(409);
+        return;
+    }
+    if (value == "0") {
+        s_->heatingEnabled=false;
+        outputs_->allOff();
+        if (!saveHeatEnabled(false)) { token_=randomKey(); server_.send(503); return; }
+    } else {
+        if (!saveHeatEnabled(true)) {
+            s_->heatingEnabled=false;
+            outputs_->allOff();
+            token_=randomKey(); server_.send(503); return;
+        }
+        s_->heatingEnabled=true;
+    }
+    token_ = randomKey();
+    server_.send(204);
+}
+
+void LocalDashboard::sendState() {
+    const auto& s = *s_;
+    const auto& p = *permit_;
+    const auto& b = s.battery;
+    StaticJsonDocument<3072> doc;
+    const uint32_t now=millis();
+    const auto display=displayTemperatures(s,now);
+    uint8_t applied[3];
+    for(unsigned i=0;i<3;++i) applied[i]=outputs_->applied(i);
+    const float heaterW=estimatedHeaterW(s,applied,now);
+    const auto forecast=forecastCharge(history_.data,s,p,display,heaterW,now);
+    doc["heaterW"]=heaterW;
+    doc["correction"]=display.correction;
+    doc["tempMode"]=displayModeName(display.mode);
+    doc["estimatedMin"]=display.minimum;
+    doc["margin"]=s.condensationMarginC;
+    doc["etaMin"]=forecast.minutes;
+    doc["etaRate"]=forecast.rate;
+    doc["etaWindows"]=forecast.windows;
+    doc["etaStatus"]=forecast.status;
+    doc["ms"] = millis();
+    doc["token"] = token_;
+    doc["rev"] = history_.data.revision;
+    doc["weekRev"]=weekly_.revision();
+    doc["week"]=weekly_.week();
+    doc["weekClock"]=validEpoch(time(nullptr));
+    doc["boot"] = history_.data.boot;
+    doc["storage"] = storage_.available();
+    doc["electronicsOk"] = electronicsOk(s.temperatures);
+    doc["ble"] = b.bleConnected;
+    doc["fresh"] = b.frameFresh;
+    doc["soc"] = b.frameFresh ? b.soc : NAN;
+    doc["v"] = b.frameFresh ? b.packVoltage : NAN;
+    doc["a"] = b.frameFresh ? b.currentA : NAN;
+    doc["w"] = b.frameFresh ? b.packVoltage*b.currentA : NAN;
+    doc["source"] = sourceName(s.externalSource);
+    doc["enabled"] = s.heatingEnabled;
+    doc["driver"] = outputs_->ready();
+    doc["reason"] = heatBlockName(outputs_->ready() ? p.reason : HeatBlock::Driver);
+    doc["demand"] = p.preheatDemand;
+    doc["battery"] = p.onBattery;
+    doc["reserve"] = p.reserve;
+    doc["faultLatched"] = p.criticalLatched;
+    doc["faultReason"] = p.criticalLatched ? heatBlockName(p.latchedReason) : nullptr;
+    doc["faultStableMs"] = p.faultStableMs;
+    doc["profile"] = b.profileVerified;
+    doc["baseProfile"] = b.baseProfileVerified;
+    doc["cellLimits"] = b.cellLimitsApproved;
+    doc["profileWarning"] = b.profileWarning;
+    doc["profileCode"] = b.profileWarning ? "BMS_PROFILE" : nullptr;
+    doc["minimumC"] = p.bmsMinimumC;
+    doc["humidity"] = s.environmentFresh ? s.humidityPct : NAN;
+    doc["dew"] = s.dewPointC;
+    doc["risk"] = s.condensationRisk;
+    float values[HistoryData::series];
+    temperatures(s, values);
+    auto temps = doc.createNestedArray("t");
+    for (float v : values) temps.add(v);
+    auto zones = doc.createNestedArray("zones");
+    auto pwm = doc.createNestedArray("pwm");
+    for (unsigned i = 0; i < 3; ++i) {
+        zones.add(heatBlockName(p.zone[i]));
+        pwm.add(outputs_->applied(i));
+    }
+    auto ina = doc.createNestedArray("ina");
+    for (float v : s.ina.volts) ina.add(s.ina.fresh ? v : NAN);
+    String json;
+    if (doc.overflowed() || serializeJson(doc, json) != measureJson(doc)) {
+        server_.send(503);
+        return;
+    }
+    server_.sendHeader("Cache-Control", "no-store");
+    server_.send(200, "application/json", json);
+}
+
+void LocalDashboard::sendHistory() {
+    // A GET is repeatable and never acknowledges or removes any measurements.
+    const auto& data = history_.data;
+    server_.sendHeader("Cache-Control", "no-store");
+    server_.setContentLength(CONTENT_LENGTH_UNKNOWN);
+    server_.send(200, "application/json", "");
+    String part = R"({"schema":1,"columns":["cell1","cell2","cell3","cell4","left","right","bottom","electronics","bms","air"],"unit":"0.1C","extras":["correction10","tempMode","averageHeaterW10"],"boot":)";
+    part += data.boot;
+    part += ",\"rev\":";
+    part += data.revision;
+    part += ",\"samples\":[";
+    part.reserve(1100);
+    for (unsigned i = 0; i < data.count; ++i) {
+        const auto& entry = data.oldestFirst(i);
+        if (i) part += ',';
+        part += '[';
+        part += entry.at;
+        for (auto v : entry.values) {
+            part += ',';
+            if (v == INT16_MIN) part += "null";
+            else part += v;
+        }
+        part += ',';
+        part += entry.boot;
+        part += ',';
+        part += entry.id;
+        const auto& meta=data.metaOldestFirst(i);
+        part += ',';
+        if(meta.correction10==INT16_MIN) part+="null"; else part+=meta.correction10;
+        part += ',';
+        part += unsigned(meta.mode);
+        part += ',';
+        if(meta.heatW10==UINT16_MAX) part+="null"; else part+=meta.heatW10;
+        part += ']';
+        if (part.length() > 900) { server_.sendContent(part); part = ""; }
+    }
+    part += "],\"events\":[";
+    for (unsigned i = 0; i < data.used; ++i) {
+        const auto& entry = data.newestFirst(i);
+        if (i) part += ',';
+        part += '[';
+        part += entry.at;
+        part += ",\"";
+        part += entry.text;
+        part += "\",";
+        part += unsigned(entry.zone);
+        part += ',';
+        part += entry.boot;
+        part += ',';
+        part += entry.id;
+        part += ']';
+        if (part.length() > 900) { server_.sendContent(part); part = ""; }
+    }
+    part += "]}";
+    server_.sendContent(part);
+    server_.sendContent("");
+}
+
+void LocalDashboard::update() {
+    uint8_t mask = 0;
+    for (unsigned z=0; z<3; ++z) if (outputs_->applied(z)) mask |= 1u << z;
+    const uint32_t now = millis();
+    uint8_t duty[3];
+    for(unsigned i=0;i<3;++i) duty[i]=outputs_->applied(i);
+    history_.record(*s_, *permit_, mask, duty, now);
+    storage_.update(history_.data, now);
+    weekly_.update(*s_,now);
+    ota_.tick();
+    if (active_) server_.handleClient();
+}
+}

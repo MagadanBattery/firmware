@@ -1,0 +1,34 @@
+#pragma once
+#include <WebServer.h>
+#include "../core/SafetySupervisor.h"
+#include "../drivers/HeaterOutputs.h"
+#include "../drivers/HistoryStorage.h"
+#include "WeeklyHistory.h"
+#include "SmartOTA.h"
+
+namespace Magadan {
+class LocalDashboard {
+public:
+    void begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOutputs& outputs);
+    void update();
+private:
+    WebServer server_{80};
+    SystemSnapshot* s_ = nullptr;
+    const HeatPermit* permit_ = nullptr;
+    HeaterOutputs* outputs_ = nullptr;
+    String token_;
+    String accessPassword_;
+    bool authorize();
+    bool active_ = false;
+    History history_;
+    HistoryStorage storage_;
+    WeeklyHistory weekly_;
+    SmartOTA ota_;
+    bool mutationAuthorized();
+    void sendState();
+    void sendSettings();
+    void sendHistory();
+    void command();
+    void resetFault();
+};
+}

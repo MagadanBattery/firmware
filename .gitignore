@@ -1,0 +1,11 @@
+.pio/
+.vscode/
+_patch_backups/
+*.bak
+*.v2tmp
+*.dpapi
+*.pem
+*.pfx
+*.key
+.env
+__pycache__/

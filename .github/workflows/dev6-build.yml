@@ -1,0 +1,38 @@
+name: DEV6 - compile candidate
+on:
+  push:
+    branches: [dev6-build]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PlatformIO
+        run: python -m pip install platformio
+      - name: Compile
+        run: python -m platformio run -e esp32s3_n16r8
+      - name: Verify artifact and hash
+        run: |
+          mkdir -p candidate
+          cp .pio/build/esp32s3_n16r8/firmware.bin candidate/smartota-v2.bin
+          test "$(stat -c %s candidate/smartota-v2.bin)" -ge 65536
+          test "$(stat -c %s candidate/smartota-v2.bin)" -le 6553600
+          cd candidate
+          sha256sum smartota-v2.bin > SHA256SUMS.txt
+          printf 'commit=%s\nbuild=2\nUNSIGNED CANDIDATE - DO NOT PUBLISH AS OTA RELEASE\n' "$GITHUB_SHA" > build-info.txt
+      - name: Upload unsigned candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: magadanbattery-dev6-build-2-unsigned
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7
