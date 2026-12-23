@@ -16,6 +16,21 @@ struct TemperatureCompensation {
     bool inhibitHeat = false;
 };
 
+// Only extend agreement in the observed automotive high-offset case. Both
+// channels must still positively identify the SAME offset category. A 150 mV
+// limit covers the observed 128 mV difference (INA3221 has an 8 mV bus LSB).
+// This is not a relaxation of the independent absolute voltage limits.
+inline bool offsetChannelsAgree(const SystemSnapshot& s) {
+    const float a=s.ina.volts[0], b=s.ina.volts[1];
+    if (!isfinite(a) || !isfinite(b)) return false;
+    const float difference=fabsf(a-b);
+    if (difference<=0.10f) return true;
+    const float lo=fminf(a,b), hi=fmaxf(a,b);
+    return difference<=0.15f && s.externalSource==SourceState::Present &&
+        lo>=13.8f && hi<=14.8f &&
+        lo-s.battery.packVoltage>=0.67f && hi-s.battery.packVoltage<=1.50f;
+}
+
 inline TemperatureCompensation temperatureCompensation(const SystemSnapshot& s,
                                                        uint32_t now) {
     TemperatureCompensation out;
@@ -30,7 +45,7 @@ inline TemperatureCompensation temperatureCompensation(const SystemSnapshot& s,
         !b.chargeMosOn && isfinite(b.currentA) && fabsf(b.currentA) <= 0.20f &&
         isfinite(b.packVoltage) && b.packVoltage >= 13.15f && b.packVoltage <= 13.30f &&
         isfinite(ina.volts[0]) && isfinite(ina.volts[1]) &&
-        fabsf(ina.volts[0] - ina.volts[1]) <= 0.10f &&
+        offsetChannelsAgree(s) &&
         ina.volts[0] >= 11.0f && ina.volts[1] >= 11.0f &&
         ina.volts[0] <= 14.8f && ina.volts[1] <= 14.8f;
     for (float v : t.bms) valid = valid && isfinite(v);
@@ -64,7 +79,7 @@ enum class HeatBlock : uint8_t {
     // Value 19 is reserved for a removed legacy fault code.
     PowerFault = 20, SocLimit = 21, Confirming = 22, NoZones = 23, MatHot = 24,
     CellLimits = 25, MosLimits = 26, MosHot = 27, ColdDischarge = 28,
-    FaultLatched = 29, RecoveryConfirm = 30, FaultStorage = 31
+    FaultLatched = 29, RecoveryConfirm = 30, FaultStorage = 31, TempOffsetUnverified = 32
 };
 struct HeatPermit {
     bool allowed = false;

@@ -65,7 +65,8 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 <div class="metric"><small>Мощность батареи</small><strong id="w">—</strong></div></div>
 <div class="grid">
 <section><div class="between"><h2>Температура</h2><span class="tag">°C</span></div>
-<h3>Ячейки</h3><div class="cells" id="cells"></div>
+<h3>Ячейки · показания BMS</h3><div class="cells" id="cells"></div>
+<div class="muted" id="tempEstimate" style="margin-top:8px;overflow-wrap:anywhere" hidden></div>
 <h3>Зоны нагрева</h3><div id="zones"></div>
 </section>
 <div class="side"><section><div class="between"><h2>Подогрев</h2><span class="tag" id="mode">—</span></div>
@@ -130,7 +131,7 @@ function cellValue(raw,correction,scale=1){
 }
 function clock(ms){const sec=Math.floor(ms/1000);return [Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(n=>(''+n).padStart(2,'0')).join(':')}
 const labels=['Ячейка 1','Ячейка 2','Ячейка 3','Ячейка 4','Левый','Правый','Нижний','Блок ESP32','BMS','Воздух'];
-const reasons={FAULT_LATCHED:"Авария сохранена · сброс после устранения",RECOVERY_CONFIRM:"Восстановление данных",FAULT_STORAGE:"Ошибка памяти защит",BOARD_FAULT:'Датчик электроники отсутствовал (архив)',BOARD_OK:'Датчик электроники восстановлен',ZONE_RESTORED:'Зона восстановлена',NONE:'Блокировка снята',DISABLED:'Режим выключен',OTA:'Обновление программы',RESET_LOCK:'Выполняется перезапуск',BMS_OFFLINE:'Нет связи с BMS',BMS_STALE:'Данные BMS устарели',BMS_PROFILE:'Проверьте настройки BMS',CELL_LIMITS:'Проверьте температурные защиты батареи',MOS_LIMITS_UNVERIFIED:'Проверьте пороги защиты ключей BMS',MOS_HOT:'Перегрев ключей BMS',COLD_DISCHARGE:'Слишком холодно для разряда',CELL_COUNT:'Проверьте состав батареи',BMS_TEMP_INVALID:'Ожидание достоверной температуры',PROBE_ROM_UNVERIFIED:'Датчик не найден',PROBE_STALE:'Нет свежих измерений',PROBE_TEMP_INVALID:'Ошибка датчика',SOURCE_UNKNOWN:'Нет данных о питании',SOURCE_ABSENT:'Ожидание внешнего питания',DISCHARGE_MOS_OFF:'BMS запретила разряд',ENV_STALE:'Нет данных о климате',OVER_TEMPERATURE:'Перегрев ячейки',PWM_FAULT:'Сбой управления матами',BMS_DATA:'Неверные данные BMS',POWER_FAULT:'Напряжение вне безопасного диапазона или нет данных INA',SOC_LIMIT:'Разряд для нагрева запрещён',CONFIRMING:'Проверка питания',NO_ZONES:'Нет доступных матов',MAT_HOT:'Перегрев мата',BOOT:'Контроллер запущен',BLE_ON:'BLE подключён',BLE_OFF:'Связь BLE потеряна',DATA_ON:'Данные BMS получены',DATA_OFF:'Данные BMS недоступны',ARM:'Автоматический режим',DISARM:'Подогрев приостановлен',PRESENT:'Питание подтверждено',ABSENT:'Питание не подтверждено',UNKNOWN:'Питание неизвестно',FAULT:'Ошибка питания',RESERVE:'Переход на батарею',COLD:'Запрос на подогрев',WARM:'Запрос на подогрев снят',START:'Начат нагрев',STOP:'Нагрев остановлен'};
+const reasons={FAULT_LATCHED:"Авария сохранена · сброс после устранения",RECOVERY_CONFIRM:"Восстановление данных",FAULT_STORAGE:"Ошибка памяти защит",BOARD_FAULT:'Датчик электроники отсутствовал (архив)',BOARD_OK:'Датчик электроники восстановлен',ZONE_RESTORED:'Зона восстановлена',NONE:'Блокировка снята',DISABLED:'Режим выключен',OTA:'Обновление программы',RESET_LOCK:'Выполняется перезапуск',BMS_OFFLINE:'Нет связи с BMS',BMS_STALE:'Данные BMS устарели',BMS_PROFILE:'Проверьте настройки BMS',CELL_LIMITS:'Проверьте температурные защиты батареи',MOS_LIMITS_UNVERIFIED:'Проверьте пороги защиты ключей BMS',MOS_HOT:'Перегрев ключей BMS',COLD_DISCHARGE:'Слишком холодно для разряда',CELL_COUNT:'Проверьте состав батареи',BMS_TEMP_INVALID:'Нет достоверных показаний всех датчиков',TEMP_OFFSET_UNVERIFIED:'Поправка температуры не подтверждена',PROBE_ROM_UNVERIFIED:'Датчик не найден',PROBE_STALE:'Нет свежих измерений',PROBE_TEMP_INVALID:'Ошибка датчика',SOURCE_UNKNOWN:'Нет данных о питании',SOURCE_ABSENT:'Ожидание внешнего питания',DISCHARGE_MOS_OFF:'BMS запретила разряд',ENV_STALE:'Нет данных о климате',OVER_TEMPERATURE:'Перегрев ячейки',PWM_FAULT:'Сбой управления матами',BMS_DATA:'Неверные данные BMS',POWER_FAULT:'Напряжение вне безопасного диапазона или нет данных INA',SOC_LIMIT:'Разряд для нагрева запрещён',CONFIRMING:'Проверка питания',NO_ZONES:'Нет доступных матов',MAT_HOT:'Перегрев мата',BOOT:'Контроллер запущен',BLE_ON:'BLE подключён',BLE_OFF:'Связь BLE потеряна',DATA_ON:'Данные BMS получены',DATA_OFF:'Данные BMS недоступны',ARM:'Автоматический режим',DISARM:'Подогрев приостановлен',PRESENT:'Питание подтверждено',ABSENT:'Питание не подтверждено',UNKNOWN:'Питание неизвестно',FAULT:'Ошибка питания',RESERVE:'Переход на батарею',COLD:'Запрос на подогрев',WARM:'Запрос на подогрев снят',START:'Начат нагрев',STOP:'Нагрев остановлен'};
 const message=k=>reasons[k]||'Проверьте систему';
 for(let i=0;i<4;i++)$('cells').insertAdjacentHTML('beforeend','<div class="cell"><small>'+labels[i]+'</small><b id="c'+i+'">—</b></div>');
 for(let i=0;i<3;i++)$('zones').insertAdjacentHTML('beforeend','<div class="zone"><div class="row"><b>Обогрев '+(i+1)+' <small>· '+labels[4+i].toLowerCase()+'</small></b></div>'+(i===1?'<div class="row muted" style="margin-bottom:7px"><span>Зона BMS · силовые ключи</span><span id="mos">—</span></div>':'')+'<div class="row muted"><span id="z'+i+'">—</span><span id="p'+i+'">—</span></div><div class="track"><div id="bar'+i+'" style="width:0"></div></div></div>');
@@ -143,12 +144,17 @@ function render(s){
  put('uptime','Время работы '+clock(s.ms));
  put('soc',fmt(s.soc,0,'%'));$('ring').style.setProperty('--soc',(s.soc||0)+'%');
  put('v',fmt(s.v,2,' В'));put('a',fmt(s.a,2,' А'));put('w',fmt(s.w,1,' Вт'));
- const cells=t.slice(0,4).map(v=>s.fresh?cellValue(v,s.correction):null);
+ // The cells always display the received sensor values, not the estimate.
+ const cells=t.slice(0,4).map(v=>s.fresh&&Number.isFinite(v)?v:null);
+ const note=$('tempEstimate');
+ const offset=Number.isFinite(s.correction)&&s.correction!==0;
+ const unknown=s.fresh&&cells.some(Number.isFinite)&&!Number.isFinite(s.correction);
+ note.hidden=!offset&&!unknown;
+ put('tempEstimate',offset?'Расчётная мин. температура ≈ '+temp(s.estimatedMin)+' · поправка не является измерением':unknown?'Поправка не подтверждена; показаны исходные данные BMS.':'','muted');
  const min=Math.min(...cells.filter(Number.isFinite));
  for(let i=0;i<4;i++){
   put('c'+i,fmt(cells[i]));
-  // No duplicate raw values or calibration information in the customer UI.
-  $('c'+i).title=Number.isFinite(cells[i])?'Температура по данным датчиков':'Нет достоверного измерения';
+  $('c'+i).title=Number.isFinite(cells[i])?'Показание датчика BMS без поправки':'Нет достоверного измерения';
   $('c'+i).parentElement.className='cell'+(Number.isFinite(cells[i])&&cells[i]>=40?' bad':cells[i]===min&&min<=10?' cold':'');
  }
  put('heaterW',fmt(s.heaterW,1,' Вт'));
@@ -162,7 +168,7 @@ function render(s){
  }
  put('mos',temp(t[8]));
  put('source',({UNKNOWN:'Нет данных',ABSENT:'Не подтверждено',PRESENT:'Подтверждено',CONFIRMING:'Проверяется',FAULT:'Ошибка'})[s.source],s.source==='PRESENT'?'good':s.source==='FAULT'?'bad':'warn');
- const local=s.zones.some(x=>x!=='NONE'), waiting=['NONE','DISABLED','SOURCE_ABSENT','SOURCE_UNKNOWN','CONFIRMING','BMS_OFFLINE','BMS_STALE','BMS_TEMP_INVALID','RECOVERY_CONFIRM'].includes(s.reason), blocked=!waiting;
+ const local=s.zones.some(x=>x!=='NONE'), waiting=['NONE','DISABLED','SOURCE_ABSENT','SOURCE_UNKNOWN','CONFIRMING','BMS_OFFLINE','BMS_STALE','BMS_TEMP_INVALID','TEMP_OFFSET_UNVERIFIED','RECOVERY_CONFIRM'].includes(s.reason), blocked=!waiting;
  put('safety',blocked?'Блокировка':s.reason!=='NONE'&&s.reason!=='DISABLED'?'Ожидание':s.profileWarning?'Проверьте BMS':local?'Ограничение зон':'В норме',blocked?'bad':(local||s.profileWarning||s.reason!=='NONE')?'warn':'good');
  put('profile',!s.fresh?'—':s.profile?'Проверен':'Не подтверждён',!s.fresh?'muted':s.profile?'good':'warn');
  const active=s.pwm.some(Boolean);

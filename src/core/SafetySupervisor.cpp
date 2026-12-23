@@ -79,7 +79,8 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     if (!b.connected) return stop(HeatBlock::BmsOffline,true);
     if (!bmsFresh) return stop(HeatBlock::BmsStale,true);
     if (b.cellCount!=4) return stop(HeatBlock::CellCount,true);
-    if (!tempUsable) return stop(HeatBlock::BmsTemperature,true);
+    if (!tempValid) return stop(HeatBlock::BmsTemperature,true);
+    if (comp.inhibitHeat) return stop(HeatBlock::TempOffsetUnverified,true);
 
     // One implausible downward jump must not raise heater power. Hold each
     // previous accepted value until a new colder value is consistent for 3 s.
@@ -167,6 +168,7 @@ const char* heatBlockName(HeatBlock b) {
         case HeatBlock::MatHot: return "MAT_HOT"; case HeatBlock::FaultLatched: return "FAULT_LATCHED";
         case HeatBlock::RecoveryConfirm: return "RECOVERY_CONFIRM";
         case HeatBlock::FaultStorage: return "FAULT_STORAGE";
+        case HeatBlock::TempOffsetUnverified: return "TEMP_OFFSET_UNVERIFIED";
     }
     return "UNKNOWN";
 }

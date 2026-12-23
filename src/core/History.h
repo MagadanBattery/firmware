@@ -10,7 +10,13 @@ namespace Magadan {
 inline void temperatures(const SystemSnapshot& s, float* out) {
     const auto& t = s.temperatures;
     constexpr uint8_t order[] = {3, 1, 0, 2};
-    for (unsigned i = 0; i < 4; ++i) out[i] = t.bmsFresh ? t.bms[order[i]] : NAN;
+    // Display and history preserve individually valid, fresh sensor readings.
+    // SafetySupervisor still requires the complete four-sensor set.
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto j=order[i]; const float v=t.bms[j];
+        out[i]=s.battery.frameFresh && t.bmsAgeMs<=2500 && !(t.absentMask&(1u<<j)) &&
+            isfinite(v) && v>=-40.0f && v<=120.0f && fabsf(v-85.0f)>0.001f ? v : NAN;
+    }
     for (unsigned i = 0; i < 3; ++i) out[i+4] =
         t.probesFresh && t.matchesRom(probeForZone[i]) ? t.probes[probeForZone[i]] : NAN;
     out[7] = t.probesFresh && t.matchesRom(electronicsProbe) ? t.probes[electronicsProbe] : NAN;

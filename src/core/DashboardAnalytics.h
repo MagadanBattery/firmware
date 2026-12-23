@@ -59,7 +59,7 @@ inline float estimatedHeaterW(const SystemSnapshot& s, const uint8_t (&duty)[3],
     if (!(duty[0] || duty[1] || duty[2])) return 0.0f;
     if (!s.ina.fresh || now - s.ina.sampledMs > 1250 ||
         !isfinite(s.ina.volts[0]) || !isfinite(s.ina.volts[1]) ||
-        fabsf(s.ina.volts[0]-s.ina.volts[1])>0.10f ||
+        !offsetChannelsAgree(s) ||
         s.ina.volts[1]<11.0f || s.ina.volts[1]>14.8f) return NAN;
     constexpr float nominalV=12.0f;
     constexpr float nominalW[3]={13.0f,13.0f,60.0f};

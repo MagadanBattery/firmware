@@ -3,6 +3,7 @@
 #include "../drivers/BMSLegacy/BMSManager.h"
 #include "DashboardPage.h"
 #include "SmartOTAPage.h"
+#include "SmartOTAVersion.h"
 #include "../core/SourceMonitor.h"
 #include <ArduinoJson.h>
 #include <WiFi.h>
@@ -182,6 +183,13 @@ void LocalDashboard::sendState() {
     doc["heaterW"]=heaterW;
     doc["correction"]=display.correction;
     doc["tempMode"]=displayModeName(display.mode);
+    const auto comp=temperatureCompensation(s,now);
+    doc["build"]=MB_OTA_BUILD;
+    doc["compInhibit"]=comp.inhibitHeat;
+    doc["inaDiff"]=s.ina.fresh ? fabsf(s.ina.volts[0]-s.ina.volts[1]) : NAN;
+    doc["tempInvalidMask"]=s.temperatures.absentMask;
+    doc["tempsFresh"]=s.temperatures.bmsFresh;
+    doc["tempAgeMs"]=s.temperatures.bmsAgeMs;
     doc["estimatedMin"]=display.minimum;
     doc["margin"]=s.condensationMarginC;
     doc["etaMin"]=forecast.minutes;

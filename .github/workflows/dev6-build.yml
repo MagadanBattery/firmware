@@ -18,6 +18,10 @@ jobs:
           python-version: '3.12'
       - name: Install PlatformIO
         run: python -m pip install platformio
+      - name: Cold automotive regression
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc/core tools/test_cold_ina.cpp src/core/SafetySupervisor.cpp -o /tmp/test_cold_ina
+          /tmp/test_cold_ina
       - name: Compile
         run: python -m platformio run -e esp32s3_n16r8
       - name: Verify artifact and hash
