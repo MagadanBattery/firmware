@@ -21,18 +21,23 @@ jobs:
       - name: Compile
         run: python -m platformio run -e esp32s3_n16r8
       - name: Verify artifact and hash
+        id: candidate
         run: |
+          build=$(sed -nE 's/^[[:space:]]*#define[[:space:]]+MB_OTA_BUILD[[:space:]]+([0-9]+)[[:space:]]*$/\1/p' include/SmartOTAVersion.h)
+          [[ "$build" =~ ^[1-9][0-9]{0,9}$ ]]
+          test "$build" -le 2147483647
+          printf 'build=%s\n' "$build" >> "$GITHUB_OUTPUT"
           mkdir -p candidate
           cp .pio/build/esp32s3_n16r8/firmware.bin candidate/smartota-v2.bin
           test "$(stat -c %s candidate/smartota-v2.bin)" -ge 65536
           test "$(stat -c %s candidate/smartota-v2.bin)" -le 6553600
           cd candidate
           sha256sum smartota-v2.bin > SHA256SUMS.txt
-          printf 'commit=%s\nbuild=2\nUNSIGNED CANDIDATE - DO NOT PUBLISH AS OTA RELEASE\n' "$GITHUB_SHA" > build-info.txt
+          printf 'commit=%s\nbuild=%s\nUNSIGNED CANDIDATE - DO NOT PUBLISH AS OTA RELEASE\n' "$GITHUB_SHA" "$build" > build-info.txt
       - name: Upload unsigned candidate
         uses: actions/upload-artifact@v4
         with:
-          name: magadanbattery-dev6-build-2-unsigned
+          name: magadanbattery-dev6-build-${{ steps.candidate.outputs.build }}-unsigned
           path: candidate/
           if-no-files-found: error
           retention-days: 7
