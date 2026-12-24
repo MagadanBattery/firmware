@@ -116,6 +116,35 @@ inline bool coldRecovery(const SystemSnapshot& s, uint32_t now) {
         (!s.battery.frameFresh || !s.temperatures.bmsFresh ||
          !s.ina.fresh || now-s.ina.sampledMs>1250u);
 }
+// Diagnostics only: actual charge interruption is the responsibility of the BMS
+// or an independent, fail-safe charge disconnect. No inferred temperature permits charging.
+inline const char* coldChargeStatus(const SystemSnapshot& s,uint32_t now) {
+    const auto& b=s.battery;const auto& t=s.temperatures;
+    const bool frame=b.frameFresh&&b.frameAgeMs<=2500;
+    const bool current=frame&&isfinite(b.currentA);
+    bool cold=false,complete=frame&&t.bmsFresh&&t.bmsAgeMs<=2500;
+    if(frame&&t.bmsAgeMs<=2500){
+        for(unsigned i=0;i<4;i++){
+            const float v=t.bms[i];
+            if((t.absentMask&(1u<<i))||!isfinite(v)||v<-40.0f||v>100.0f){
+                complete=false;continue;
+            }
+            if(v<=0.0f)cold=true;
+        }
+    }
+    const bool charging=current&&b.currentA>0.20f;
+    if(cold&&charging)return "COLD_CHARGING";
+    if(cold&&frame&&b.mosValid&&b.chargeMosOn)return "COLD_CHARGE_MOS_ON";
+    if(cold&&current&&b.mosValid&&!b.chargeMosOn)return "COLD_MOS_OFF";
+    if(cold)return "COLD_CHARGE_UNKNOWN";
+    if(!complete&&charging)return "CHARGING_TEMP_UNKNOWN";
+    const bool coldAir=s.environmentFresh&&isfinite(s.environmentTemp)&&s.environmentTemp<=0.0f;
+    const bool coldChip=s.boardTempFresh&&now-s.boardTempSampleMs<=5000u&&isfinite(s.boardTempC)&&s.boardTempC<=0.0f;
+    if(!complete&&(coldAir||coldChip))return "COLD_CHARGE_UNKNOWN";
+    if(!complete||!current||!b.mosValid)return "UNKNOWN";
+    return "NO_COLD_CHARGE_DETECTED";
+}
+
 }
 
 

@@ -31,7 +31,7 @@ button.primary{color:#08261d;background:var(--mint);border-color:transparent;fon
 button:enabled:hover{filter:brightness(1.12)}button:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 #toggle,#emergencyStop,#systemReset,#manualStart{width:100%;margin-top:10px}#alerts{font-size:14px;line-height:1.5;margin-top:10px}#alerts:empty{margin:0}
 dialog{max-width:min(400px,94%);color:var(--text)}dialog p{margin:14px 0 22px}dialog::backdrop{background:#03080bc9}
-#offline{padding:12px 15px;border-radius:12px;background:#422826;margin-bottom:14px}#chart{display:block;width:100%;height:174px;margin-top:10px;touch-action:pan-y}
+#coldChargeAlert{padding:12px 15px;border-radius:12px;background:#422826;margin-bottom:10px;font-weight:650}#offline{padding:12px 15px;border-radius:12px;background:#422826;margin-bottom:14px}#chart{display:block;width:100%;height:174px;margin-top:10px;touch-action:pan-y}
 .legend{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:13px}#log{max-height:232px;overflow-y:auto;margin-top:12px;padding-right:6px}
 .entry{display:grid;grid-template-columns:auto 1fr;gap:13px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}time{color:var(--muted);font:13px/1.6 monospace}
 footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height:20px;margin-top:8px}
@@ -57,7 +57,7 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 <body><main>
 <header><div class="brand"><svg width="40" height="32" viewBox="0 0 40 32" fill="none" stroke="#66e3b2" stroke-width="2.6" stroke-linejoin="round"><rect x="2" y="4" width="32" height="24" rx="6"/><path d="M37 12v8M6 22l8-12 5 8 4-6 7 10"/></svg><div>Magadan<span>Battery</span></div><small>2.0</small></div>
 <div class="links"><span id="ble" class="led muted">BLE</span><span id="bms" class="led muted">BMS</span><span class="muted" id="sync">Подключение…</span></div></header>
-<div id="offline" role="alert" hidden></div>
+<div id="offline" role="alert" hidden></div><div id="coldChargeAlert" role="alert" hidden></div>
 <nav class="mb-tabs" aria-label="Разделы"><button type="button" id="overviewTab" aria-selected="true">Обзор</button><button type="button" id="chartsTab" aria-selected="false">Графики</button><button type="button" id="monitorTab" aria-selected="false">Монитор</button></nav><div id="overviewPanel"><div class="summary">
 <div class="charge"><div class="ring" id="ring"><div><strong id="soc">—</strong><small>Заряд</small></div></div></div>
 <div class="metric"><small>Напряжение</small><strong id="v">—</strong></div>
@@ -144,6 +144,9 @@ function render(s){
  put('ble',s.ble?'BLE подключён':'Нет BLE','led '+(s.ble?'good':'warn'));
  put('bms',s.fresh?'BMS на связи':'Нет данных BMS','led '+(s.fresh?'good':'warn'));
  put('sync','Обновлено '+new Date().toLocaleTimeString('ru-RU'));
+ const chargeWarnings={COLD_CHARGING:'ОПАСНО: по датчикам ячейка ≤ 0 °C, ток заряда положительный. Прекратите заряд штатным способом.',COLD_CHARGE_MOS_ON:'Холодные ячейки: ключ заряда открыт. Проверьте запрет заряда на морозе.',COLD_CHARGE_UNKNOWN:'Холодный запуск: фактическое состояние заряда не подтверждено. Не начинайте заряд до проверки.',CHARGING_TEMP_UNKNOWN:'Ток заряда есть, температура ячеек не подтверждена. Прекратите заряд до проверки.',UNKNOWN:'Температура или состояние заряда не подтверждены.'};
+ const chargeWarning=chargeWarnings[s.coldCharge]||'';
+ put('coldChargeAlert',chargeWarning);$('coldChargeAlert').hidden=!chargeWarning;
  put('uptime','Время работы '+clock(s.ms));
  put('soc',fmt(s.soc,0,'%'));$('ring').style.setProperty('--soc',(s.soc||0)+'%');
  put('v',fmt(s.v,2,' В'));put('a',fmt(s.a,2,' А'));put('w',fmt(s.w,1,' Вт'));

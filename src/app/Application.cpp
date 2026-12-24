@@ -224,6 +224,7 @@ void Application::reportSafety(const HeatPermit& p) {
         source_.lastSourceReset(),
         static_cast<unsigned long>(source_.schedulingGaps()),
         static_cast<unsigned long>(source_.fastRecoveries()));
+    Log.printf("[CHARGE SAFETY] %s (diagnostic only; BMS controls charge)\n",coldChargeStatus(snapshot_,now));
     Log.printf("[CHIP TEMP] now=%.2f first=%.2f coldRecovery=%u\n",
         snapshot_.boardTempFresh?snapshot_.boardTempC:NAN,
         snapshot_.boardBootTempValid?snapshot_.boardBootTempC:NAN,coldRecovery(snapshot_,now));

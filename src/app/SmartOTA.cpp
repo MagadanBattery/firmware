@@ -6,14 +6,12 @@
 #include <WiFi.h>
 #include <Preferences.h>
 #include <esp_ota_ops.h>
-#include <esp_http_client.h>
-#include <esp_crt_bundle.h>
+#include <esp_system.h>
+#include <mbedtls/base64.h>
 #include <psa/crypto.h>
-#include <time.h>
 
 namespace Magadan {
 namespace {
-constexpr char repo[]="https://github.com/MagadanBattery/firmware/releases/";
 constexpr char target[]="MagadanBattery-2-ESP32S3-N16R8";
 constexpr uint32_t magic=0x4d424f32;
 struct TrialRecord {uint32_t magic,previous,next,stage;};
@@ -71,55 +69,7 @@ bool verifySignature(const char* payload,const char* sig) {
     rc=psa_verify_hash(key,algorithm,digest,sizeof(digest),signature,sizeof(signature));
     psa_destroy_key(key);return rc==PSA_SUCCESS;
 }
-struct Transfer {
-    String* text=nullptr; size_t max=0,received=0;
-    esp_ota_handle_t ota=0;psa_hash_operation_t* sha=nullptr;
-    std::atomic<int>* progress=nullptr;
-    uint32_t started=0; bool failed=false; String location;
-};
-esp_err_t onHttp(esp_http_client_event_t* e){
-    auto* t=static_cast<Transfer*>(e->user_data);
-    if(t->failed||millis()-t->started>180000u){t->failed=true;return ESP_FAIL;}
-    if(e->event_id==HTTP_EVENT_ON_HEADER&&e->header_key&&!strcasecmp(e->header_key,"Location")){
-        if(!e->header_value||strlen(e->header_value)>4096){t->failed=true;return ESP_FAIL;}
-        t->location=e->header_value;
-    }
-    if(e->event_id!=HTTP_EVENT_ON_DATA || esp_http_client_get_status_code(e->client)!=200)return ESP_OK;
-    if(e->data_len<0||size_t(e->data_len)>t->max-t->received){t->failed=true;return ESP_FAIL;}
-    if(t->text){if(!t->text->concat((const char*)e->data,e->data_len)){t->failed=true;return ESP_ERR_NO_MEM;}}
-    else if(esp_ota_write(t->ota,e->data,e->data_len)!=ESP_OK||
-            psa_hash_update(t->sha,(const uint8_t*)e->data,e->data_len)!=PSA_SUCCESS){t->failed=true;return ESP_FAIL;}
-    t->received+=e->data_len;
-    if(t->progress)t->progress->store(100*t->received/t->max);
-    return ESP_OK;
-}
-bool https(const String& url,Transfer& t){
-#if defined(CONFIG_MBEDTLS_CERTIFICATE_BUNDLE) && CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
-    String next=url;
-    for(unsigned redirects=0;redirects<=5;++redirects){
-        if(!next.startsWith("https://github.com/")&&!next.startsWith("https://release-assets.githubusercontent.com/")&&
-           !next.startsWith("https://objects.githubusercontent.com/")&&!next.startsWith("https://github-releases.githubusercontent.com/"))return false;
-        esp_http_client_config_t c{};
-        c.url=next.c_str();c.crt_bundle_attach=esp_crt_bundle_attach;c.timeout_ms=10000;
-        c.disable_auto_redirect=true;c.event_handler=onHttp;c.user_data=&t;c.buffer_size=2048;
-        c.transport_type=HTTP_TRANSPORT_OVER_SSL;
-        auto h=esp_http_client_init(&c);if(!h)return false;
-        t.started=millis();t.location="";
-        const auto err=esp_http_client_perform(h);
-        const int status=esp_http_client_get_status_code(h);
-        Serial.printf("[OTA] HTTPS status=%d error=%s received=%u\n",status,esp_err_to_name(err),static_cast<unsigned>(t.received));
-        bool ok=!t.failed&&err==ESP_OK&&status==200&&esp_http_client_is_complete_data_received(h);
-        esp_http_client_cleanup(h);
-        if(ok)return true;
-        if(t.failed||t.received||status<300||status>=400||t.location.isEmpty())return false;
-        next=t.location;
-    }
-    return false;
-#else
-    (void)url;(void)t;return false;
-#endif
-}
-bool networkReady(){return WiFi.status()==WL_CONNECTED&&time(nullptr)>=1735689600;}
+
 }
 void smartOtaEarlyBoot(){
     Preferences p;if(!p.begin("mb-ota",true))return;
@@ -150,17 +100,8 @@ bool SmartOTA::stopHeat(){
     s_->otaInProgress=true;s_->manualHeat.cancel();outputs_->allOff();
     return outputs_->ready()&&outputs_->applied(0)==0&&outputs_->applied(1)==0&&outputs_->applied(2)==0;
 }
-void SmartOTA::connect(WebServer& server){
-    const int phase=phase_.load();
-    if(phase==Checking||phase==Installing||phase==Trial||phase==Restart){server.send(409);return;}
-    String ssid=server.arg("ssid"),pw=server.arg("password");
-    if(ssid.length()<1||ssid.length()>32||pw.length()>63){server.send(400);return;}
-    WiFi.persistent(false);WiFi.mode(WIFI_AP_STA);WiFi.begin(ssid.c_str(),pw.c_str());
-    clockStarted_=false;phase_.store(Idle);server.send(204);
-}
-bool SmartOTA::fetchManifest(Manifest& m){
-    String wire;Transfer t;t.text=&wire;t.max=8192;
-    if(!https(String(repo)+"latest/download/smartota-v2.json",t))return false;
+bool SmartOTA::parseManifest(const String& wire,Manifest& m){
+    if(wire.length()==0||wire.length()>8192)return false;
     DynamicJsonDocument doc(10000);
     if(deserializeJson(doc,wire))return false;
     const char* body=doc["payload"]|"";const char* sig=doc["signature"]|"";
@@ -174,43 +115,28 @@ bool SmartOTA::fetchManifest(Manifest& m){
     if(!m.build||m.size<65536||m.size>0x640000||strlen(notes)>768||!hexHash(data["sha256"]|"",m.hash))return false;
     strlcpy(m.notes,notes,sizeof(m.notes));return true;
 }
-bool SmartOTA::install(){
-    // Re-fetch and authenticate; never install a different release than approved in UI.
-    Manifest fresh{};
-    if(!fetchManifest(fresh)||fresh.build!=release_.build||fresh.size!=release_.size||
-       memcmp(fresh.hash,release_.hash,32)||fresh.build<=MB_OTA_BUILD)return false;
-    const auto* old=esp_ota_get_running_partition();const auto* next=esp_ota_get_next_update_partition(nullptr);
-    if(!old||!next||old->address==next->address||!appAt(old->address)||!appAt(next->address)||fresh.size>next->size)return false;
-    esp_ota_handle_t handle;
-    if(esp_ota_begin(next,fresh.size,&handle)!=ESP_OK)return false;
-    psa_hash_operation_t sha=PSA_HASH_OPERATION_INIT;
-    Transfer t;t.max=fresh.size;t.ota=handle;t.sha=&sha;t.progress=&progress_;
-    uint8_t digest[32];size_t hashLength=0;
-    const String url=String(repo)+"download/mb2-"+String(fresh.build)+"/smartota-v2.bin";
-    bool ok=psa_crypto_init()==PSA_SUCCESS&&psa_hash_setup(&sha,PSA_ALG_SHA_256)==PSA_SUCCESS&&https(url,t)&&t.received==fresh.size&&
-        psa_hash_finish(&sha,digest,sizeof(digest),&hashLength)==PSA_SUCCESS&&hashLength==32&&!memcmp(digest,fresh.hash,32);
-    psa_hash_abort(&sha);
-    if(!ok){esp_ota_abort(handle);return false;}
-    if(esp_ota_end(handle)!=ESP_OK)return false;
-    const TrialRecord nextRecord{magic,old->address,next->address,1};
-    if(!saveRecord(nextRecord))return false;
-    if(esp_ota_set_boot_partition(next)!=ESP_OK){clearRecord();return false;}
-    return true;
+void SmartOTA::abortTransfer(const char* reason){
+    if(writerOpen_)esp_ota_abort(handle_);
+    writerOpen_=false;psa_hash_abort(&sha_);
+    handle_=0;next_=nullptr;session_=0;
+    outputs_->allOff();s_->otaInProgress=false;
+    fail(reason);
 }
-void SmartOTA::worker(void* ptr){
-    auto& self=*static_cast<SmartOTA*>(ptr);
-    if(self.phase_.load()==Checking){
-        Manifest m{};
-        if(!self.fetchManifest(m))self.fail("NO_SIGNED_RELEASE_OR_NETWORK");
-        else{self.release_=m;self.phase_.store(m.build>MB_OTA_BUILD?Available:UpToDate);}
-    } else {
-        if(self.install()) self.phase_.store(Restart);else self.fail("UPDATE_FAILED");
+void SmartOTA::manifest(WebServer& server){
+    const int p=phase_.load();
+    if(p==Installing||p==Trial||p==Restart||p==Rollback){server.send(409);return;}
+    Manifest m{};
+    if(!parseManifest(server.arg("plain"),m)){
+        fail("INVALID_SIGNED_MANIFEST");server.send(400);return;
     }
-    vTaskDelete(nullptr);
+    release_=m;error_.store("");progress_.store(0);
+    phase_.store(m.build>MB_OTA_BUILD?Available:UpToDate);
+    state(server);
 }
 void SmartOTA::action(WebServer& server){
     const String cmd=server.arg("action");const int p=phase_.load();
-    if(p==Checking||p==Installing||p==Trial||p==Restart||p==Rollback){server.send(409);return;}
+    if(cmd=="cancel"&&p==Installing){abortTransfer("CANCELLED");server.send(204);return;}
+    if(p==Installing||p==Trial||p==Restart||p==Rollback){server.send(409);return;}
     if(cmd=="rollback"){
         const auto* running=esp_ota_get_running_partition();
         if(record.magic!=magic||record.stage!=2||!running||running->address!=record.next){server.send(409);return;}
@@ -218,21 +144,62 @@ void SmartOTA::action(WebServer& server){
         if(!previous||!stopHeat()||esp_ota_set_boot_partition(previous)!=ESP_OK){s_->otaInProgress=false;server.send(503);return;}
         phase_.store(Rollback);server.send(204);return;
     }
-    if(!networkReady()){server.send(503);return;}
-    if(cmd=="check"){phase_.store(Checking);}
-    else if(cmd=="install"&&p==Available&&server.arg("build")==String(release_.build)&&!s_->resetLock){
-        if(!stopHeat()){s_->otaInProgress=false;server.send(503);return;}
-        // The inactive slot is about to be overwritten. Never expose it as a
-        // rollback target again until it has passed signature and boot checks.
-        if(!saveRecord(TrialRecord{})){s_->otaInProgress=false;server.send(503);return;}
-        record={};progress_.store(0);phase_.store(Installing);
-    }else{server.send(400);return;}
-    error_.store("");
-    if(xTaskCreate(worker,"smartota",16384,this,1,nullptr)!=pdPASS){fail("NO_MEMORY");s_->otaInProgress=false;server.send(503);return;}
-    server.send(202,"application/json","{}");
+    if(cmd!="install"||p!=Available||server.arg("build")!=String(release_.build)||
+       release_.build<=MB_OTA_BUILD||s_->resetLock){server.send(400);return;}
+    const auto* old=esp_ota_get_running_partition();
+    next_=esp_ota_get_next_update_partition(nullptr);
+    if(!old||!next_||old->address==next_->address||!appAt(old->address)||
+       !appAt(next_->address)||release_.size>next_->size){server.send(503);return;}
+    if(!stopHeat()){s_->otaInProgress=false;server.send(503);return;}
+    // Overwriting the inactive slot invalidates the previous user rollback target.
+    if(!saveRecord(TrialRecord{})){abortTransfer("ROLLBACK_RECORD");server.send(503);return;}
+    record={};
+    if(esp_ota_begin(next_,release_.size,&handle_)!=ESP_OK){abortTransfer("OTA_BEGIN");server.send(503);return;}
+    writerOpen_=true;
+    if(psa_crypto_init()!=PSA_SUCCESS||psa_hash_setup(&sha_,PSA_ALG_SHA_256)!=PSA_SUCCESS){
+        abortTransfer("HASH_INIT");server.send(503);return;
+    }
+    do{session_=esp_random();}while(!session_);
+    received_=0;started_=lastChunk_=millis();progress_.store(0);
+    error_.store("");phase_.store(Installing);state(server);
+}
+void SmartOTA::chunk(WebServer& server){
+    if(phase_.load()!=Installing||!writerOpen_||server.arg("session")!=String(session_)||
+        server.arg("offset")!=String(received_)){server.send(409);return;}
+    if(s_->resetLock){abortTransfer("RESET_LOCK");server.send(409);return;}
+    const size_t remaining=release_.size-received_;
+    const size_t expected=remaining<sizeof(chunk_)?remaining:sizeof(chunk_);
+    const String wire=server.arg("plain");
+    size_t n=0;
+    if(!expected||wire.length()!=4*((expected+2)/3)||
+       mbedtls_base64_decode(chunk_,sizeof(chunk_),&n,(const unsigned char*)wire.c_str(),wire.length())!=0||n!=expected){
+        server.send(400);return;
+    }
+    outputs_->allOff();
+    if(esp_ota_write(handle_,chunk_,n)!=ESP_OK||psa_hash_update(&sha_,chunk_,n)!=PSA_SUCCESS){
+        abortTransfer("OTA_WRITE");server.send(503);return;
+    }
+    received_+=n;lastChunk_=millis();progress_.store(100u*received_/release_.size);
+    state(server);
+}
+void SmartOTA::finish(WebServer& server){
+    if(phase_.load()!=Installing||!writerOpen_||server.arg("session")!=String(session_)||
+        received_!=release_.size){server.send(409);return;}
+    if(s_->resetLock){abortTransfer("RESET_LOCK");server.send(409);return;}
+    uint8_t digest[32];size_t n=0;
+    if(psa_hash_finish(&sha_,digest,sizeof(digest),&n)!=PSA_SUCCESS||n!=32||memcmp(digest,release_.hash,32)){
+        abortTransfer("SHA256_MISMATCH");server.send(400);return;
+    }
+    const auto* old=esp_ota_get_running_partition();
+    if(!old||!next_){abortTransfer("OTA_SLOT");server.send(503);return;}
+    const esp_err_t ended=esp_ota_end(handle_);writerOpen_=false;
+    if(ended!=ESP_OK){abortTransfer("INVALID_IMAGE");server.send(400);return;}
+    const TrialRecord nextRecord{magic,old->address,next_->address,1};
+    if(!saveRecord(nextRecord)){abortTransfer("ROLLBACK_RECORD");server.send(503);return;}
+    if(esp_ota_set_boot_partition(next_)!=ESP_OK){clearRecord();abortTransfer("BOOT_SLOT");server.send(503);return;}
+    session_=0;phase_.store(Restart);state(server);
 }
 void SmartOTA::tick(bool dashboardReady){
-    if(WiFi.status()==WL_CONNECTED&&!clockStarted_){configTime(0,0,"pool.ntp.org","time.cloudflare.com");clockStarted_=true;}
     const int p=phase_.load();
     if(p==Trial){
         ++loops_;outputs_->allOff();
@@ -257,6 +224,9 @@ void SmartOTA::tick(bool dashboardReady){
             if(guarded){if(bootloaderTrial)esp_ota_mark_app_invalid_rollback_and_reboot();else{delay(50);esp_restart();}}
             // Failed to arm rollback: remain locked and require USB recovery.
         }
+    } else if(p==Installing){
+        outputs_->allOff();
+        if(s_->resetLock||millis()-lastChunk_>45000u||millis()-started_>600000u)abortTransfer("TRANSFER_TIMEOUT");
     } else if(p==Restart||p==Rollback){
         outputs_->allOff();delay(300);esp_restart();
     } else if(p==Error&&s_->otaInProgress){
@@ -266,15 +236,10 @@ void SmartOTA::tick(bool dashboardReady){
 void SmartOTA::state(WebServer& server){
     int p=phase_.load();StaticJsonDocument<2048> doc;
     const char* names[]={"IDLE","CHECKING","AVAILABLE","UP_TO_DATE","INSTALLING","RESTART","ERROR","TRIAL","ROLLBACK"};
-    doc["status"]=names[p];doc["build"]=MB_OTA_BUILD;doc["wifi"]=WiFi.status()==WL_CONNECTED;
-    doc["clock"]=time(nullptr)>=1735689600;doc["progress"]=progress_.load();
-#if defined(CONFIG_MBEDTLS_CERTIFICATE_BUNDLE) && CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
-    doc["tls"]=true;
-#else
-    doc["tls"]=false;
-#endif
-    doc["error"]=error_.load();
-    if(p==Available||p==UpToDate){doc["next"]=release_.build;doc["notes"]=release_.notes;}
+    doc["status"]=names[p];doc["build"]=MB_OTA_BUILD;doc["progress"]=progress_.load();
+    doc["error"]=error_.load();doc["phoneUpload"]=true;
+    if(p==Available||p==UpToDate||p==Installing){doc["next"]=release_.build;doc["notes"]=release_.notes;}
+    if(p==Installing){doc["session"]=session_;doc["received"]=received_;doc["size"]=release_.size;}
     const auto* running=esp_ota_get_running_partition();
     doc["rollback"]=record.magic==magic&&record.stage==2&&running&&running->address==record.next;
     String json;serializeJson(doc,json);server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",json);

@@ -101,7 +101,9 @@ void LocalDashboard::begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOu
     server_.on("/api/fault-reset", HTTP_POST, [this]() { if (!authorize()) return; resetFault(); });
     server_.on("/update",HTTP_GET,[this](){if(!authorize())return; server_.sendHeader("Cache-Control","no-store");server_.sendHeader("X-Frame-Options","DENY");server_.send_P(200,"text/html; charset=utf-8",smartOtaPage);});
     server_.on("/api/ota",HTTP_GET,[this](){if(authorize())ota_.state(server_);});
-    server_.on("/api/ota/wifi",HTTP_POST,[this](){if(!mutationAuthorized())return;if(s_->resetLock){server_.send(409);return;}ota_.connect(server_);});
+    server_.on("/api/ota/manifest",HTTP_POST,[this](){if(!mutationAuthorized())return;if(s_->resetLock){server_.send(409);return;}ota_.manifest(server_);});
+    server_.on("/api/ota/chunk",HTTP_POST,[this](){if(mutationAuthorized())ota_.chunk(server_);});
+    server_.on("/api/ota/finish",HTTP_POST,[this](){if(mutationAuthorized())ota_.finish(server_);});
     server_.on("/api/ota/action",HTTP_POST,[this](){if(!mutationAuthorized())return;if(s_->resetLock){server_.send(409);return;}ota_.action(server_);});
     server_.on("/api/week",HTTP_GET,[this](){if(authorize())weekly_.send(server_);});
     server_.on("/api/clock",HTTP_POST,[this](){if(!mutationAuthorized())return; const String epoch=server_.arg("epoch");char* end=nullptr;unsigned long long t=strtoull(epoch.c_str(),&end,10);if(!end||*end||!weekly_.sync(t)){server_.send(400);return;}server_.send(204);});
@@ -238,6 +240,7 @@ void LocalDashboard::sendState() {
     doc["otaActive"] = s.otaInProgress;
     doc["pwmRecoveries"] = outputs_->deadlineExpirations();
     doc["coldRecovery"] = coldRecovery(s,now);
+    doc["coldCharge"] = coldChargeStatus(s,now);
     doc["chipTemp"] = s.boardTempFresh && now-s.boardTempSampleMs<=5000u ? s.boardTempC : NAN;
     doc["chipFirstTemp"] = s.boardBootTempValid ? s.boardBootTempC : NAN;
     doc["fresh"] = b.frameFresh;
