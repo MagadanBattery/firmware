@@ -3,6 +3,9 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ota-phone-feed.yml']
 permissions:
   contents: write
 concurrency:
