@@ -65,12 +65,29 @@ struct InaState {
     uint32_t sampledMs = 0;
 };
 enum class SourceState : uint8_t { Unknown, Absent, Present, Confirming, Fault };
+// RAM-only, wrap-safe timer. A restart can never resume a manual cycle.
+struct ManualHeatTimer {
+    static constexpr uint8_t minMinutes=10, maxMinutes=60, maxDuty=64;
+    uint32_t startedMs=0, durationMs=0;
+    uint32_t remainingMs(uint32_t now) const {
+        const uint32_t elapsed=now-startedMs;
+        return durationMs && elapsed<durationMs ? durationMs-elapsed : 0;
+    }
+    bool active(uint32_t now) const { return remainingMs(now)!=0; }
+    bool start(uint32_t now,unsigned minutes) {
+        if(minutes<minMinutes || minutes>maxMinutes || active(now))return false;
+        startedMs=now;durationMs=minutes*60000u;return true;
+    }
+    void cancel(){durationMs=0;}
+};
 struct SystemSnapshot {
     TemperatureSet temperatures;
     BatteryState battery;
     InaState ina;
-    // Automatic mode request, never a hardware permit. HEAT OFF pauses this boot.
+    // Automatic mode request, never a hardware permit. Manual heat is separate.
     bool heatingEnabled = true;
+    ManualHeatTimer manualHeat;
+    const char* manualStopReason="NONE";
     bool faultResetRequested = false;
     bool faultStorageReady = true;
     bool driverReady = false;

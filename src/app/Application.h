@@ -35,6 +35,7 @@ private:
     HeatPermit permit_;
     void readConsole();
     uint32_t lastReportMs_ = 0;
+    bool lastManualMode_=false;
     bool faultPrefsReady_ = false, savedLatch_ = false;
     uint8_t savedFaultReason_ = 0;
     void reportSafety(const HeatPermit& p);

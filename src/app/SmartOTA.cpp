@@ -147,7 +147,7 @@ void SmartOTA::begin(SystemSnapshot& s,HeaterOutputs& outputs){
 bool SmartOTA::stopHeat(){
     // OTA is a temporary interlock, not the operator's persistent STOP.
     // Keep the manual enable preference intact across success/failure/reboot.
-    s_->otaInProgress=true;outputs_->allOff();
+    s_->otaInProgress=true;s_->manualHeat.cancel();outputs_->allOff();
     return outputs_->ready()&&outputs_->applied(0)==0&&outputs_->applied(1)==0&&outputs_->applied(2)==0;
 }
 void SmartOTA::connect(WebServer& server){

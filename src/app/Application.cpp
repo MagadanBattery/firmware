@@ -42,7 +42,7 @@ void Application::begin() {
     dashboard_.begin(snapshot_, permit_, heaterOutputs_);
     Log.printf("\n[MagadanBattery] %s | %s\n", MAGADAN_FW_VERSION, MAGADAN_BOARD_NAME);
     Log.println("[SAFETY] AUTOMOTIVE: manual STOP persists across reboot; HEAT ON explicitly resumes.");
-    Log.println("[HEAT CURVE] BMS_ONLY requested=-50C:255,+15C:0 appliedMax=255");
+    Log.println("[HEAT CURVE] AUTO frost -> +10C; MANUAL 10..60 min, max PWM=64");
 }
 
 void Application::readConsole() {
@@ -55,11 +55,29 @@ void Application::readConsole() {
                 line[length] = 0;
                 if (!strcmp(line, "HEAT OFF")) {
                     snapshot_.heatingEnabled=false;
+                    snapshot_.manualHeat.cancel();
                     heaterOutputs_.allOff();
                     if (!saveHeatEnabled(false)) Log.println("[SAFETY] STOP active; NVS save failed");
                 } else if (!strcmp(line, "HEAT ON")) {
-                    if (heaterOutputs_.ready() && !snapshot_.resetLock && !snapshot_.otaInProgress)
+                    if (heaterOutputs_.ready() && !snapshot_.resetLock && !snapshot_.otaInProgress) {
+                        snapshot_.manualHeat.cancel();
+                        heaterOutputs_.allOff();
                         snapshot_.heatingEnabled=saveHeatEnabled(true);
+                    }
+                } else if (!strncmp(line,"HEAT MANUAL ",12)) {
+                    const char* number=line+12;
+                    if(strlen(number)==2 && number[0]>='0' && number[0]<='9' &&
+                       number[1]>='0' && number[1]<='9') {
+                        const unsigned minutes=(number[0]-'0')*10u+(number[1]-'0');
+                        snapshot_.driverReady=heaterOutputs_.ready();
+                        if(!snapshot_.manualHeat.active(millis())) {
+                            heaterOutputs_.allOff();
+                            if(startManualHeat(snapshot_,millis(),minutes)) {
+                                heaterControl_=HeaterControl{};safety_.requireRecovery();
+                                Log.printf("[MANUAL] Timer started: %u min\n",minutes);
+                            } else Log.println("[MANUAL] Start rejected");
+                        }
+                    }
                 } else if (!strcmp(line, "FAULT RESET") && !snapshot_.otaInProgress) {
                     snapshot_.resetLock=true;
                     snapshot_.faultResetRequested=true;
@@ -79,6 +97,7 @@ void Application::update() {
     const bool rebootRequested=s.faultResetRequested && !s.otaInProgress;
     if (rebootRequested) {
         s.resetLock=true;
+        s.manualHeat.cancel();
         heaterOutputs_.allOff();
     }
     s.faultResetRequested=false;
@@ -87,7 +106,7 @@ void Application::update() {
     ina_.update(s.ina, millis());
     bms_.update(s);
     const uint32_t beforeDs = millis();
-    // No OneWire poll: all mat cutouts are independent of firmware.
+    // No OneWire poll: individual mat temperatures are not measured.
     const uint32_t now = millis();
     const uint32_t elapsed = now - beforeDs;
     if (s.battery.frameFresh) {
@@ -100,6 +119,17 @@ void Application::update() {
         if (s.temperatures.probesAgeMs > 2500) s.temperatures.probesFresh = false;
     }
     source_.update(s, now);
+    if(s.manualHeat.durationMs && !s.manualHeat.active(now)) {
+        s.manualHeat.cancel();s.manualStopReason="TIMEOUT";
+        heaterOutputs_.allOff();
+        heaterControl_=HeaterControl{};safety_.requireRecovery();
+        Log.println("[MANUAL] Timer expired; heating OFF");
+    }
+    // A mode change is a fresh start, not a continuation of old PWM duty.
+    if(s.manualHeat.active(now)!=lastManualMode_) {
+        lastManualMode_=s.manualHeat.active(now);
+        heaterControl_=HeaterControl{};safety_.requireRecovery();
+    }
     s.driverReady = heaterOutputs_.ready();
     if (heaterOutputs_.consumeDeadlineExpiry()) {
         heaterControl_ = HeaterControl{};
@@ -108,6 +138,15 @@ void Application::update() {
     }
     if (rebootRequested) safety_.requestCriticalReset();
     permit_ = safety_.evaluate(s, now);
+    if(permit_.manualMode && (permit_.reason==HeatBlock::SocLimit ||
+        permit_.reason==HeatBlock::ManualLowVoltage ||
+        permit_.reason==HeatBlock::ManualTemperature)){
+        // End the session rather than repeatedly restarting as voltage
+        // recovers after a cutoff. AUTO remains intentionally disabled.
+        s.manualStopReason=heatBlockName(permit_.reason);s.manualHeat.cancel();
+        heaterOutputs_.allOff();heaterControl_=HeaterControl{};safety_.requireRecovery();
+        Log.printf("[MANUAL] Session ended: %s\n",s.manualStopReason);
+    }
     heaterControl_.update(s, permit_, now);
     // Expire PWM independently if BLE, I2C or a slow HTTP client stalls loop().
     uint32_t validMs = 0;
@@ -115,6 +154,8 @@ void Application::update() {
         validMs = std::min<uint32_t>(750, 2501 - s.battery.frameAgeMs);
         validMs = std::min<uint32_t>(validMs, 2501 - s.temperatures.bmsAgeMs);
         validMs = std::min<uint32_t>(validMs, 1251 - (now - s.ina.sampledMs));
+        if(permit_.manualMode)validMs=std::min<uint32_t>(validMs,s.manualHeat.remainingMs(now));
+        if(permit_.graceRemainingMs)validMs=std::min<uint32_t>(validMs,permit_.graceRemainingMs);
     }
     if (!heaterOutputs_.apply(permit_, heaterControl_.duty, validMs)) {
         s.driverReady = false;
@@ -190,6 +231,8 @@ void Application::reportSafety(const HeatPermit& p) {
     Log.printf("[SAFETY] demand=%u coreMin=%.2f profile=%u enabled=%u reserve=%u battery=%u\n",p.preheatDemand,p.bmsMinimumC,snapshot_.battery.profileVerified,snapshot_.heatingEnabled,p.reserve,p.onBattery);
     Log.printf("[ZONES] LEFT=%s RIGHT=%s BOTTOM=%s\n",heatBlockName(p.zone[0]),heatBlockName(p.zone[1]),heatBlockName(p.zone[2]));
     Log.printf("[PWM] GPIO5=%u GPIO6=%u GPIO7=%u driver=%u leaseExpirations=%lu\n",heaterOutputs_.applied(0),heaterOutputs_.applied(1),heaterOutputs_.applied(2),heaterOutputs_.ready(),static_cast<unsigned long>(heaterOutputs_.deadlineExpirations()));
+    Log.printf("[MANUAL] active=%u remaining=%lu s\n",p.manualMode,
+                  static_cast<unsigned long>((snapshot_.manualHeat.remainingMs(now)+999u)/1000u));
     Log.printf("[SAFETY] heater=%s reason=%s\n",
                   p.allowed ? "PERMITTED" : (p.reason == HeatBlock::None ? "STANDBY" : "BLOCKED"),
                   heatBlockName(p.reason));

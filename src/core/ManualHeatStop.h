@@ -1,5 +1,6 @@
 #pragma once
 #include <Preferences.h>
+#include "Telemetry.h"
 
 namespace Magadan {
 inline bool loadHeatEnabled() {
@@ -15,5 +16,17 @@ inline bool saveHeatEnabled(bool enabled) {
     const bool ok=prefs.putBool("off",!enabled)==1;
     prefs.end();
     return ok;
+}
+// Persist AUTO OFF before entering the RAM-only manual timer. It stays OFF
+// when the timer ends, during OTA, and across any unexpected reset.
+inline bool startManualHeat(SystemSnapshot& s,uint32_t now,unsigned minutes) {
+    if(s.otaInProgress || s.resetLock || !s.driverReady ||
+        minutes<ManualHeatTimer::minMinutes || minutes>ManualHeatTimer::maxMinutes ||
+        s.manualHeat.active(now)) return false;
+    s.heatingEnabled=false;
+    if(!saveHeatEnabled(false))return false;
+    const bool started=s.manualHeat.start(now,minutes);
+    if(started)s.manualStopReason="NONE";
+    return started;
 }
 }

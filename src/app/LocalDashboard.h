@@ -31,6 +31,7 @@ private:
     void sendSettings();
     void sendHistory();
     void command();
+    void manualCommand();
     void resetFault();
 };
 }

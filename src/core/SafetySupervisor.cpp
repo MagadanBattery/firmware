@@ -17,6 +17,7 @@ void SafetySupervisor::requestCriticalReset() { resetRequested_ = true; }
 
 HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     HeatPermit p;
+    p.manualMode=s.manualHeat.active(now);
     if(evalSeen_ && now-lastEval_>750u) {
         requireRecovery();
         // A loop gap cannot prove sustained overtemperature from a prior sample.
@@ -29,6 +30,8 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     auto stop = [&](HeatBlock reason, bool recover = false) {
         if (recover) requireRecovery();
         p.reason = reason;
+        p.graceRemainingMs=0;
+        priorAllowed_=false;
         p.criticalLatched = criticalLatched_;
         p.latchedReason = latchedReason_;
         return p;
@@ -37,16 +40,38 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     resetRequested_ = false;  // A reset request is never silently queued.
 
     const bool bmsFresh = b.connected && b.frameFresh && b.frameAgeMs <= 2500;
-    bool tempValid = bmsFresh && b.cellCount == 4 && t.bmsFresh && t.bmsAgeMs <= 2500;
-    float rawMin=INFINITY, rawMax=-INFINITY;
-    for (float cell : t.bms) {
-        tempValid = tempValid && validTemp(cell) && cell >= -40;
-        if (isfinite(cell)) {
-            rawMin=fminf(rawMin,cell);
-            rawMax=fmaxf(rawMax,cell);
-        }
+    const bool temperatureFrame=bmsFresh && b.cellCount==4 && t.bmsAgeMs<=2500;
+    float values[4];unsigned missing=0, missingIndex=0;
+    for(unsigned i=0;i<4;++i){
+        values[i]=t.bms[i];
+        if(!validTemp(values[i]) || values[i]<-40){++missing;missingIndex=i;}
     }
-    const auto comp=temperatureCompensation(s,now);
+    bool tempValid=temperatureFrame && t.bmsFresh && t.absentMask==0 && missing==0;
+    auto comp=temperatureCompensation(s,now);
+    const bool auxCold=(s.boardTempFresh && now-s.boardTempSampleMs<=5000u &&
+                        isfinite(s.boardTempC) && s.boardTempC<25.0f) ||
+                       (s.environmentFresh && isfinite(s.environmentTemp) && s.environmentTemp<25.0f);
+    constexpr uint32_t kGraceMs=1500u;
+    const uint32_t lastSampleAge=now-lastCompleteSampleMs_;
+    // Only the verified absent-probe sentinel (not an out-of-range hot
+    // reading) may borrow the last trusted reading for a very brief hold.
+    // No new heating, no PWM increase and no extension from repeated frames.
+    if(!tempValid && temperatureFrame && priorAllowed_ && lastCompleteValid_ &&
+       missing==1 && t.absentMask==(1u<<missingIndex) &&
+       t.bmsRaw[missingIndex]==-2000 && auxCold &&
+       lastSampleAge<kGraceMs && !comp.inhibitHeat) {
+        values[missingIndex]=lastCompleteTemps_[missingIndex];
+        comp.guardC=fmaxf(comp.guardC,lastCompleteGuard_);
+        tempValid=true;p.graceRemainingMs=kGraceMs-lastSampleAge;
+    }
+    if(tempValid && !p.graceRemainingMs && !comp.inhibitHeat){
+        lastCompleteValid_=true;lastCompleteSampleMs_=now-t.bmsAgeMs;
+        for(unsigned i=0;i<4;++i)lastCompleteTemps_[i]=values[i];
+        lastCompleteGuard_=comp.guardC;
+    }
+    float rawMin=INFINITY,rawMax=-INFINITY;
+    for(float cell : values)if(isfinite(cell)){rawMin=fminf(rawMin,cell);rawMax=fmaxf(rawMax,cell);}
+    if(p.graceRemainingMs)p.graceMaxC=rawMax+comp.guardC;
     const bool tempUsable=tempValid && !comp.inhibitHeat;
     if (!tempUsable) for (float& candidate : coldCandidate_) candidate=NAN;
     const bool mosLimits=isfinite(b.mosTripC) && isfinite(b.mosRecoveryC) &&
@@ -57,7 +82,9 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     // Only a sustained cell overtemperature is persisted. A lone bad sample
     // causes a temporary stop, not an NVS latch.
     const bool hot=tempValid && (rawMax>=40.0f || rawMax+comp.guardC>=40.0f);
-    if (hot) {
+    // A conservative estimated offset can stop heating immediately, but
+    // must not create a persistent real-overheat latch by itself.
+    if (tempValid && rawMax>=40.0f) {
         if (!hotPending_) { hotPending_=true; hotSince_=now; }
         if (now-hotSince_>=3000) {
             criticalLatched_=true;
@@ -93,7 +120,7 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     // previous accepted value until a new colder value is consistent for 3 s.
     // Raw telemetry and all high-temperature checks remain untouched.
     for (unsigned i=0;i<4;++i) {
-        const float v=t.bms[i];
+        const float v=values[i];
         if (!coldFilterReady_ || v>=filtered_[i]-2.0f) {
             filtered_[i]=v;
             coldCandidate_[i]=NAN;
@@ -110,8 +137,9 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     p.controlMinimumC=filtered_[0];
     for (float cell : filtered_) p.controlMinimumC=fminf(p.controlMinimumC,cell);
     const float control=p.controlMinimumC+comp.guardC;
-    if (control<=10.0f) demand_=true;
-    if (control>=15.0f) demand_=false;
+    // Simple AUTO hysteresis: frost starts heating, +10 C ends it.
+    if (control<0.0f) demand_=true;
+    if (control>=10.0f) demand_=false;
     p.preheatDemand=demand_;
 
     // Source recognition is independent of these electrical/thermal checks.
@@ -138,11 +166,36 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
           b.packVoltage>=10.0f && b.packVoltage<=14.6f))
         return stop(HeatBlock::PowerFault,true);
 
-    if (!s.heatingEnabled) return stop(HeatBlock::Disabled,true);
+    if (!s.heatingEnabled && !p.manualMode) return stop(HeatBlock::Disabled,true);
     if (s.externalSource==SourceState::Fault) return stop(HeatBlock::PowerFault,true);
-    if (s.externalSource==SourceState::Unknown) return stop(HeatBlock::SourceUnknown,true);
-    if (s.externalSource==SourceState::Confirming) return stop(HeatBlock::Confirming,true);
-    if (s.externalSource!=SourceState::Present) return stop(HeatBlock::SourceAbsent,true);
+    if (p.manualMode) {
+        // Timed MANUAL does not require charging, a present source, or
+        // AUTO demand. Actual battery and temperature safety remains live.
+        p.onBattery=s.externalSource!=SourceState::Present ||
+            !isfinite(b.currentA) || b.currentA<0.0f;
+        // Reserve conservatively chosen for this starter-battery prototype.
+        // SOC is not a substitute for individual cell voltage checks.
+        if(p.onBattery && (!isfinite(b.soc) || b.soc<=60.0f || b.soc>100.0f)){
+            p.reserve=true;
+            return stop(HeatBlock::SocLimit,true);
+        }
+        if (!b.cellVoltageLimitsValid || !isfinite(b.cellMinV) ||
+            b.cellMinV <= fmaxf(3.0f,b.cellUvpV+0.10f))
+            return stop(HeatBlock::ManualLowVoltage,true);
+        // LF105 is rated for discharge only down to -20 C. At colder
+        // readings require confirmed external supply and no observed net
+        // discharge; the PWM lease is refreshed only by fresh measurements.
+        if (rawMin < -20.0f &&
+            (s.externalSource!=SourceState::Present ||
+             !isfinite(b.currentA) || b.currentA<0.0f))
+            return stop(HeatBlock::ColdDischarge,true);
+        if (rawMax+comp.guardC>=25.0f)
+            return stop(HeatBlock::ManualTemperature,true);
+    } else {
+        if (s.externalSource==SourceState::Unknown) return stop(HeatBlock::SourceUnknown,true);
+        if (s.externalSource==SourceState::Confirming) return stop(HeatBlock::Confirming,true);
+        if (s.externalSource!=SourceState::Present) return stop(HeatBlock::SourceAbsent,true);
+    }
 
     // Recover automatically after a short healthy-data interval. No sticky
     // POWER_FAULT, BMS_DATA, TEMP_INVALID or climate sensor faults.
@@ -152,7 +205,8 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
         recoveryPending_=recoveryClock_=false;
     }
     p.reason=HeatBlock::None;
-    p.allowed=demand_;
+    p.allowed=p.manualMode || demand_;
+    priorAllowed_=p.allowed;
     return p;
 }
 
@@ -176,6 +230,8 @@ const char* heatBlockName(HeatBlock b) {
         case HeatBlock::RecoveryConfirm: return "RECOVERY_CONFIRM";
         case HeatBlock::FaultStorage: return "FAULT_STORAGE";
         case HeatBlock::TempOffsetUnverified: return "TEMP_OFFSET_UNVERIFIED";
+        case HeatBlock::ManualTemperature: return "MANUAL_TEMPERATURE";
+        case HeatBlock::ManualLowVoltage: return "MANUAL_LOW_VOLTAGE";
     }
     return "UNKNOWN";
 }

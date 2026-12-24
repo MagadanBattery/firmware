@@ -10,6 +10,23 @@ public:
                 const HeatPermit& p,
                 uint32_t now) {
 
+        if(p.graceRemainingMs && p.allowed && p.reason==HeatBlock::None){
+            // Deliberately do not use a fictitious probe or raise duty.
+            // Retain at most the previous duty and the low-power test cap.
+            const float maxC=p.graceMaxC;
+            unsigned limit=0;
+            if(isfinite(maxC) && maxC<25.0f){
+                limit=maxC<=20.0f?ManualHeatTimer::maxDuty:
+                    unsigned((25.0f-maxC)*51.0f);
+                if(limit>ManualHeatTimer::maxDuty)limit=ManualHeatTimer::maxDuty;
+            }
+            for(unsigned z=0;z<3;++z){
+                if(p.zone[z]!=HeatBlock::None)duty[z]=0;
+                else if(duty[z]>limit)duty[z]=limit;
+                last_[z]=now;
+            }
+            lastStep_=now;return;
+        }
         float t = s.temperatures.bms[0];
         bool valid = isfinite(t);
 
@@ -50,13 +67,13 @@ public:
                 last_[z] = now;
         }
 
-        // Requested linear curve on the coldest BMS channel: -50 C -> 255,
-        // +15 C -> 0. The independent raw-temperature checks still apply.
-        // Full 8-bit PWM range. Preserve the hottest-cell cutback.
+        // AUTO: -50 C -> 255, +10 C -> 0. MANUAL is a timed prototype
+        // test capped at 25% duty; it still obeys the hottest-cell cutback.
         const float core = p.controlMinimumC + comp.guardC;
-        const float fraction = (15.0f - core) / 65.0f;
-        const unsigned requested = !isfinite(core) || fraction <= 0.0f ? 0u :
-            (fraction >= 1.0f ? 255u : unsigned(fraction * 255.0f + 0.5f));
+        const float fraction = (10.0f - core) / 60.0f;
+        const unsigned requested = p.manualMode ? ManualHeatTimer::maxDuty :
+            (!isfinite(core) || fraction <= 0.0f ? 0u :
+            (fraction >= 1.0f ? 255u : unsigned(fraction * 255.0f + 0.5f)));
         const unsigned hottestLimit = t <= 20 ? 255u : unsigned((25 - t) * 51.0f);
         const unsigned target = requested < hottestLimit ? requested : hottestLimit;
 

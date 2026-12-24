@@ -97,6 +97,7 @@ void LocalDashboard::begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOu
     });
     server_.on("/api/diagnostics", HTTP_GET, [this]() { if(authorize()) driveDiagnostics_.send(server_); });
     server_.on("/api/heat", HTTP_POST, [this]() { if (!authorize()) return; command(); });
+    server_.on("/api/manual-heat",HTTP_POST,[this](){if(mutationAuthorized())manualCommand();});
     server_.on("/api/fault-reset", HTTP_POST, [this]() { if (!authorize()) return; resetFault(); });
     server_.on("/update",HTTP_GET,[this](){if(!authorize())return; server_.sendHeader("Cache-Control","no-store");server_.sendHeader("X-Frame-Options","DENY");server_.send_P(200,"text/html; charset=utf-8",smartOtaPage);});
     server_.on("/api/ota",HTTP_GET,[this](){if(authorize())ota_.state(server_);});
@@ -115,6 +116,7 @@ void LocalDashboard::resetFault() {
         server_.header("X-Magadan-Token") != token_) { server_.send(403); return; }
     if (s_->otaInProgress || s_->resetLock) { server_.send(409); return; }
     s_->resetLock=true;
+    s_->manualHeat.cancel();
     outputs_->allOff();
     s_->faultResetRequested = true;
     token_ = randomKey();
@@ -153,9 +155,10 @@ void LocalDashboard::command() {
         server_.send(409);
         return;
     }
+    s_->manualHeat.cancel();
+    outputs_->allOff();
     if (value == "0") {
         s_->heatingEnabled=false;
-        outputs_->allOff();
         if (!saveHeatEnabled(false)) { token_=randomKey(); server_.send(503); return; }
     } else {
         if (!saveHeatEnabled(true)) {
@@ -167,6 +170,25 @@ void LocalDashboard::command() {
     }
     token_ = randomKey();
     server_.send(204);
+}
+
+void LocalDashboard::manualCommand(){
+    const String value=server_.arg("minutes");
+    if(value.length()!=2 || value[0]<'0' || value[0]>'9' ||
+       value[1]<'0' || value[1]>'9'){server_.send(400);return;}
+    const unsigned minutes=(value[0]-'0')*10u+(value[1]-'0');
+    if(minutes<ManualHeatTimer::minMinutes || minutes>ManualHeatTimer::maxMinutes){
+        server_.send(400);return;
+    }
+    if(!outputs_->ready() || s_->resetLock || s_->otaInProgress ||
+       s_->manualHeat.active(millis())){server_.send(409);return;}
+    outputs_->allOff();
+    s_->driverReady=outputs_->ready();
+    if(!startManualHeat(*s_,millis(),minutes)){
+        token_=randomKey();server_.send(503);return;
+    }
+    Log.printf("[MANUAL] Timer started: %u min\n",minutes);
+    token_=randomKey();server_.send(204);
 }
 
 void LocalDashboard::sendState() {
@@ -225,6 +247,11 @@ void LocalDashboard::sendState() {
     doc["w"] = b.frameFresh ? b.packVoltage*b.currentA : NAN;
     doc["source"] = sourceName(s.externalSource);
     doc["enabled"] = s.heatingEnabled;
+    doc["manualActive"] = s.manualHeat.active(now);
+    doc["manualStopReason"] = s.manualStopReason;
+    doc["manualRemainingSec"] = (s.manualHeat.remainingMs(now)+999u)/1000u;
+    doc["manualMaxDuty"] = ManualHeatTimer::maxDuty;
+    doc["tempGrace"] = p.graceRemainingMs!=0;
     doc["driver"] = outputs_->ready();
     doc["reason"] = heatBlockName(outputs_->ready() ? p.reason : HeatBlock::Driver);
     doc["demand"] = p.preheatDemand;

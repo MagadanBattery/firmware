@@ -72,7 +72,7 @@ enum class HeatBlock : uint8_t {
     // Value 19 is reserved for a removed legacy fault code.
     PowerFault = 20, SocLimit = 21, Confirming = 22, NoZones = 23, MatHot = 24,
     CellLimits = 25, MosLimits = 26, MosHot = 27, ColdDischarge = 28,
-    FaultLatched = 29, RecoveryConfirm = 30, FaultStorage = 31, TempOffsetUnverified = 32
+    FaultLatched = 29, RecoveryConfirm = 30, FaultStorage = 31, TempOffsetUnverified = 32, ManualTemperature = 33, ManualLowVoltage = 34
 };
 struct HeatPermit {
     bool allowed = false;
@@ -81,6 +81,10 @@ struct HeatPermit {
     float bmsMinimumC = NAN;
     float controlMinimumC = NAN; // conservative filtered minimum; raw data stays unchanged
     bool preheatDemand = false;
+    bool manualMode = false;
+    // Brief hold for one missing sensor, not a reconstructed measurement.
+    uint32_t graceRemainingMs=0;
+    float graceMaxC=NAN;
     bool reserve = false;
     bool onBattery = false;
     bool criticalLatched = false;
@@ -113,6 +117,9 @@ private:
     float coldCandidate_[4] = {NAN,NAN,NAN,NAN};
     uint32_t coldSince_[4] = {};
     uint32_t hotSince_ = 0;
+    bool priorAllowed_=false, lastCompleteValid_=false;
+    uint32_t lastCompleteSampleMs_=0;
+    float lastCompleteTemps_[4]={NAN,NAN,NAN,NAN},lastCompleteGuard_=0;
     bool evalSeen_ = false;
     uint32_t lastEval_ = 0;
     bool recoveryPending_ = true;

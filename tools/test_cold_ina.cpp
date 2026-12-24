@@ -149,4 +149,72 @@ int main() {
     winter.temperatures.bms[0]=-37;
     assert(step(recovery,winter,12750).reason==HeatBlock::FaultLatched);
     puts("DEV7 cold recovery (-37 C), no blind heat, PWM lease, OTA hold, manual STOP, real overtemp latch PASS");
+
+    // DEV9 timed manual mode on battery, independent from charging status.
+    auto m=cold();
+    m.battery.chargeMosOn=true;m.battery.currentA=-3.0f;m.battery.soc=90;
+    m.battery.cellVoltageLimitsValid=true;m.battery.cellMinV=3.25f;
+    m.battery.cellMaxV=3.35f;m.battery.cellUvpV=2.8f;m.battery.cellOvpV=3.65f;
+    m.externalSource=SourceState::Absent;m.heatingEnabled=false;
+    for(float& v:m.temperatures.bms)v=8.0f;
+    assert(!m.manualHeat.start(1000,9));assert(!m.manualHeat.start(1000,61));
+    assert(m.manualHeat.start(1000,10));assert(!m.manualHeat.start(1250,60));
+    assert(m.manualHeat.remainingMs(1000)==600000u);
+    SafetySupervisor manual;HeaterControl manualControl;
+    for(uint32_t now=1000;now<=16000;now+=250){
+        auto mp=step(manual,m,now);
+        assert(mp.manualMode);
+        if(now>=2000)assert(mp.allowed && mp.onBattery);
+        manualControl.update(m,mp,now);
+        for(auto duty:manualControl.duty)assert(duty<=ManualHeatTimer::maxDuty);
+    }
+    assert(manualControl.duty[0]&&manualControl.duty[1]&&manualControl.duty[2]);
+    m.battery.soc=60;
+    auto reserve=step(manual,m,16250);assert(!reserve.allowed && reserve.reason==HeatBlock::SocLimit);
+    manualControl.update(m,reserve,16250);for(auto duty:manualControl.duty)assert(duty==0);
+    // External voltage and no discharge do not consume battery reserve.
+    auto charging=m;charging.externalSource=SourceState::Present;charging.battery.currentA=1.0f;
+    SafetySupervisor ext;
+    for(uint32_t now=1000;now<=2000;now+=250){
+        auto ep=step(ext,charging,now);
+        if(now==2000)assert(ep.allowed && !ep.onBattery);
+    }
+    m.battery.soc=90;
+    auto expired=step(manual,m,601000);assert(!expired.manualMode&&!expired.allowed);
+    ManualHeatTimer wrap;assert(wrap.start(UINT32_MAX-100u,60));
+    assert(wrap.remainingMs(0u)==3599899u);wrap.cancel();assert(!wrap.active(0u));
+    m.manualHeat.cancel();assert(m.manualHeat.start(1000,10));
+    auto unsafe=m;unsafe.battery.cellMinV=2.99f;blocked(unsafe,HeatBlock::ManualLowVoltage);
+    unsafe=m;for(float& v:unsafe.temperatures.bms)v=-37;blocked(unsafe,HeatBlock::ColdDischarge);
+    unsafe=m;unsafe.temperatures.bms[0]=25;blocked(unsafe,HeatBlock::ManualTemperature);
+    unsafe=m;unsafe.temperatures.bmsFresh=false;unsafe.temperatures.bms[0]=NAN;
+    unsafe.temperatures.absentMask=1;blocked(unsafe,HeatBlock::BmsTemperature);
+    // AUTO at +1 C does not start; frost starts; +10 C ends it.
+    auto a=m;a.manualHeat.cancel();a.heatingEnabled=true;a.externalSource=SourceState::Present;
+    for(float& v:a.temperatures.bms)v=1;
+    SafetySupervisor autos;
+    for(uint32_t now=1000;now<=2500;now+=250)assert(!step(autos,a,now).allowed);
+    for(float& v:a.temperatures.bms)v=-1;
+    assert(step(autos,a,2750).allowed);
+    for(float& v:a.temperatures.bms)v=9;
+    assert(step(autos,a,3000).allowed);
+    for(float& v:a.temperatures.bms)v=10;
+    assert(!step(autos,a,3250).allowed);
+    // A single explicitly missing sensor permits a bounded hold of existing
+    // low power, never an increase. Three missing sensors do not.
+    a=m;a.heatingEnabled=false;a.boardTempFresh=true;a.boardTempC=-10;
+    SafetySupervisor grace;HeaterControl held;
+    for(uint32_t now=1000;now<=6000;now+=250){
+        a.boardTempSampleMs=now;
+        auto gp=step(grace,a,now);held.update(a,gp,now);
+    }
+    assert(held.duty[0]&&held.duty[1]&&held.duty[2]);
+    a.temperatures.bmsFresh=false;a.temperatures.bms[0]=NAN;
+    a.temperatures.bmsRaw[0]=-2000;a.temperatures.absentMask=1;
+    const auto previousDuty=held.duty[0];
+    auto gp=step(grace,a,6250);assert(gp.allowed&&gp.graceRemainingMs>0);
+    held.update(a,gp,6250);assert(held.duty[0]<=previousDuty);
+    gp=step(grace,a,7500);assert(!gp.allowed && gp.reason==HeatBlock::BmsTemperature);
+    held.update(a,gp,7500);for(auto duty:held.duty)assert(!duty);
+    puts("DEV9: manual timer 10..60, battery reserve, cold-discharge protection, AUTO 0/+10, single-sensor grace and timeout PASS");
 }
