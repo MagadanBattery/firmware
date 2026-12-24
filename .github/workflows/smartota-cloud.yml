@@ -176,8 +176,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import json, subprocess, re
+          import json, subprocess, re, struct, pathlib
           meta=json.load(open("verified/verified.json"))
+          p=pathlib.Path("verified")
+          manifest=(p/"smartota-v2.json").read_bytes()
+          firmware=(p/"smartota-v2.bin").read_bytes()
+          if not 1<=len(manifest)<=8192 or len(firmware)!=meta["size"]: raise SystemExit("Invalid phone package size")
+          (p/"magadanbattery.mbota").write_bytes(b"MBOTA1\r\n"+struct.pack("<I",len(manifest))+manifest+firmware)
           repo="MagadanBattery/firmware"
           releases=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/releases?per_page=100"]))
           if len(releases)>=100: raise SystemExit("Release history requires manual review")
@@ -187,7 +192,7 @@ jobs:
           tag=f"mb2-{meta['build']}"
           refs=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/git/matching-refs/tags/{tag}"]))
           if any(r["ref"]=="refs/tags/"+tag for r in refs): raise SystemExit("Tag already exists")
-          subprocess.run(["gh","release","create",tag,"verified/smartota-v2.bin","verified/smartota-v2.json","--draft","--repo",repo,"--target",meta["commit"],"--title",f"MagadanBattery 2.0 build {meta['build']}","--notes","Cloud signed. Review before publishing. SHA256: "+meta["sha256"]],check=True)
+          subprocess.run(["gh","release","create",tag,"verified/smartota-v2.bin","verified/smartota-v2.json","verified/magadanbattery.mbota","--draft","--repo",repo,"--target",meta["commit"],"--title",f"MagadanBattery 2.0 build {meta['build']}","--notes","Cloud signed. Review before publishing. SHA256: "+meta["sha256"]],check=True)
           PY
       - name: Result
         if: ${{ inputs.dry_run }}

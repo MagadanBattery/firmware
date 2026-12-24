@@ -1,0 +1,92 @@
+name: SmartOTA - published phone feed
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: smartota-phone-feed
+  cancel-in-progress: false
+jobs:
+  feed:
+    if: github.repository == 'MagadanBattery/firmware' && (github.event_name == 'release' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_PUBLIC_MODULUS: q0ywgJvr3ZTPdAv1ilZm0ka7J0f5tCFpK7dzXpd9WVJt83bod/zYBrSC/DAi9EhESbP2Nn7x8O/5XZxmahSU3pc/xog07aZhTn/ZwWezupHWX9aBp+uko2r07h+zFV9IcMwHAQq9kCWUSqJwhVVI99527mhrxWEv73mzyxlrteQQ1TEhREA4bTCWSR87f9dZpTUbFOKPS2pNbYOxO+VzHVqdcd0HRgXVoP8C/izcyzgNKCmZ2bzLJoZmCoDRxaR/0cQ90O6gJ/WOcc7oN7aFR//vzlVjxbABL4Ieomo2AXi6ydEIbA3oremEI873cNRjcUmXjLUBDs+hzjv2D89TtBiVwDCsgJfsj/ulYjhyrLTI7G4v4OIJbVymCLfKm9JhO8SnLMHfhVBsen3CP/zn6/0ztIFjx/cyibAx+RwHv94MEYz/b8cq9W9arBzO7LGDaLM9kI3C6kbb0VQIaWDqFEtVMSSdBuCJ6qbthHzPjek0hHoNDDVwiyM/YGqnAmoF
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch and verify latest published signed package
+        run: |
+          python3 - <<'PY'
+          import os, re, json, pathlib, hashlib, base64, struct, subprocess
+          def need(ok,msg):
+              if not ok: raise SystemExit(msg)
+          repo="MagadanBattery/firmware"
+          r=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/releases/latest"]))
+          tag=r["tag_name"]
+          m=re.fullmatch(r"mb2-([1-9][0-9]{0,9})",tag)
+          need(m is not None and not r["draft"] and not r["prerelease"],"Not a published stable SmartOTA release")
+          build=int(m[1])
+          assets={a["name"]:a for a in r["assets"]}
+          need(1<=assets.get("smartota-v2.json",{}).get("size",0)<=8192,"Missing manifest")
+          need(65536<=assets.get("smartota-v2.bin",{}).get("size",0)<=6553600,"Missing firmware")
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"mb-phone"
+          p.mkdir(exist_ok=False)
+          subprocess.run(["gh","release","download",tag,"--repo",repo,"--pattern","smartota-v2.json","--pattern","smartota-v2.bin","--dir",str(p)],check=True)
+          manifest=(p/"smartota-v2.json").read_bytes()
+          image=(p/"smartota-v2.bin").read_bytes()
+          need(1<=len(manifest)<=8192 and 65536<=len(image)<=6553600,"Invalid asset sizes")
+          wire=json.loads(manifest)
+          payload=wire["payload"].encode()
+          signature=base64.b64decode(wire["signature"],validate=True)
+          need(len(payload)<=2000 and len(signature)==384,"Invalid signature size")
+          def der(tag,data):
+              n=len(data)
+              if n<128: size=bytes([n])
+              else:
+                  b=n.to_bytes((n.bit_length()+7)//8,"big")
+                  size=bytes([128+len(b)])+b
+              return bytes([tag])+size+data
+          modulus=base64.b64decode(os.environ["EXPECTED_PUBLIC_MODULUS"],validate=True)
+          need(len(modulus)==384,"Invalid public key")
+          (p/"public.der").write_bytes(der(48,der(2,bytes([0])+modulus)+der(2,bytes([1,0,1]))))
+          (p/"payload").write_bytes(payload)
+          (p/"signature").write_bytes(signature)
+          subprocess.run(["openssl","rsa","-RSAPublicKey_in","-inform","DER","-in",str(p/"public.der"),"-pubout","-out",str(p/"public.pem")],check=True)
+          subprocess.run(["openssl","dgst","-sha256","-verify",str(p/"public.pem"),"-signature",str(p/"signature"),str(p/"payload")],check=True)
+          meta=json.loads(payload)
+          need(meta["schema"]==2 and meta["target"]=="MagadanBattery-2-ESP32S3-N16R8" and meta["build"]==build and meta["size"]==len(image) and meta["sha256"]==hashlib.sha256(image).hexdigest() and image[0]==0xe9,"Metadata mismatch")
+          (p/"latest.mbota").write_bytes(b"MBOTA1\r\n"+struct.pack("<I",len(manifest))+manifest+image)
+          (p/"latest-build.txt").write_text(str(build)+"\n")
+          PY
+      - name: Advance phone feed without force pushing
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/mb-phone"
+          if git ls-remote --exit-code --heads origin refs/heads/ota-phone >/dev/null; then
+            git fetch --no-tags origin refs/heads/ota-phone:refs/remotes/origin/ota-phone
+            git switch -c ota-phone --track origin/ota-phone
+            if test -f latest-build.txt; then
+              old=$(cat latest-build.txt)
+              new=$(cat "$p/latest-build.txt")
+              [[ "$old" =~ ^[1-9][0-9]{0,9}$ ]]
+              test "$new" -ge "$old"
+              if test "$new" -eq "$old"; then
+                cmp "$p/latest.mbota" latest.mbota
+                exit 0
+              fi
+            fi
+          else
+            git switch --orphan ota-phone
+          fi
+          cp "$p/latest.mbota" "$p/latest-build.txt" .
+          git add latest.mbota latest-build.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Publish verified phone package for build $(cat latest-build.txt)"
+          git push origin HEAD:refs/heads/ota-phone
