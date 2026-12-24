@@ -14,5 +14,6 @@ public:
 private:
     BMSBinder binder_;
     bool started_ = false;
+    uint32_t lastInitAttempt_ = 0;
 };
 }

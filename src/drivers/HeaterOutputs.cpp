@@ -198,24 +198,27 @@ void HeaterOutputs::checkDeadline(void* context) {
 
 void HeaterOutputs::expire(uint32_t now) {
     if (!validMs_ || now - last_ < validMs_) return;
-    if (now - last_ >= 750) {
-        pwmFaultStage = "WATCHDOG_EXPIRED";
-        pwmFaultCode = ESP_ERR_TIMEOUT;
-        failOff();
-        return;
-    }
-    // A measurement expired while the loop is still alive. Allow recovery
-    // only after a new command from the supervisor.
+    // Expired measurement/control lease: turn every output OFF on the
+    // watchdog task, but do not permanently disable a functioning driver.
+    // Application must consume this event, requalify and restart from zero.
     validMs_ = 0;
     for (uint8_t z = 0; z < 3; ++z) {
         if (!writeDuty(z, 0)) { failOff(); return; }
     }
+    __atomic_add_fetch(&deadlineExpirations_, 1u, __ATOMIC_RELAXED);
+    __atomic_store_n(&deadlineExpired_, true, __ATOMIC_RELEASE);
 }
 
 bool HeaterOutputs::apply(const HeatPermit& permit, const uint8_t (&duty)[3], uint32_t validMs) {
     if (!ready() || xSemaphoreTake(lock_, portMAX_DELAY) != pdTRUE) return false;
     const uint32_t now = millis();
     expire(now);
+    // Expiration can race with the main loop's earlier safety evaluation.
+    // Do not accept the old permit until Application has observed the event.
+    if (__atomic_load_n(&deadlineExpired_, __ATOMIC_ACQUIRE)) {
+        xSemaphoreGive(lock_);
+        return ready();
+    }
     bool active = false;
     for (uint8_t z = 0; ready() && z < 3; ++z) {
         // A nonzero request alone cannot energise a blocked zone.

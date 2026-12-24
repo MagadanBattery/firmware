@@ -16,6 +16,10 @@ void EnvironmentSensor::begin() {
     Wire.begin(8,9);
     Wire.setClock(100000);
     Wire.setTimeOut(25);
+    probe();
+}
+void EnvironmentSensor::probe(){
+    kind_=Kind::None;address_=0;
     auto ping=[](uint8_t a){Wire.beginTransmission(a);return Wire.endTransmission()==0;};
     if(ping(0x44)){kind_=Kind::Sht40;address_=0x44;}
     else if(ping(0x45)){kind_=Kind::Sht40;address_=0x45;}
@@ -56,13 +60,16 @@ bool EnvironmentSensor::read(float& t,float& rh) {
 void EnvironmentSensor::update(SystemSnapshot& s,uint32_t now) {
     if(now-lastReadMs_<2000)return;
     lastReadMs_=now;
+    // A cold/startup I2C failure is not permanent. Rediscover a lost sensor.
+    if(kind_==Kind::None)probe();
     float t=NAN,rh=NAN;
     if(read(t,rh)) {
         s.environmentTemp=t;s.humidityPct=rh;s.environmentFresh=true;
-        lastGoodMs_=now;
+        lastGoodMs_=now;failures_=0;
         Log.printf("[ENV] T=%.2f C RH=%.1f%%\n",t,rh);
     } else {
         s.environmentFresh=false;
+        if(++failures_>=3){kind_=Kind::None;failures_=0;}
         if(lastGoodMs_==0 || now-lastGoodMs_>5000) {
             s.environmentTemp=NAN;s.humidityPct=NAN;
         }

@@ -99,6 +99,11 @@ void Application::update() {
     }
     source_.update(s, now);
     s.driverReady = heaterOutputs_.ready();
+    if (heaterOutputs_.consumeDeadlineExpiry()) {
+        heaterControl_ = HeaterControl{};
+        safety_.requireRecovery();
+        Log.println("[RECOVERY] PWM lease expired; outputs OFF, requalifying");
+    }
     if (rebootRequested) safety_.requestCriticalReset();
     permit_ = safety_.evaluate(s, now);
     heaterControl_.update(s, permit_, now);
@@ -110,7 +115,7 @@ void Application::update() {
         validMs = std::min<uint32_t>(validMs, 1251 - (now - s.ina.sampledMs));
     }
     if (!heaterOutputs_.apply(permit_, heaterControl_.duty, validMs)) {
-        s.driverReady = s.heatingEnabled = false;
+        s.driverReady = false;
         permit_ = safety_.evaluate(s, now);
         heaterControl_.update(s, permit_, now);
     }
@@ -179,7 +184,7 @@ void Application::reportSafety(const HeatPermit& p) {
     Log.printf("[CLIMATE] dew=%.2f margin=%.2f risk=%s\n",snapshot_.dewPointC,snapshot_.condensationMarginC,snapshot_.condensationRisk);
     Log.printf("[SAFETY] demand=%u coreMin=%.2f profile=%u enabled=%u reserve=%u battery=%u\n",p.preheatDemand,p.bmsMinimumC,snapshot_.battery.profileVerified,snapshot_.heatingEnabled,p.reserve,p.onBattery);
     Log.printf("[ZONES] LEFT=%s RIGHT=%s BOTTOM=%s\n",heatBlockName(p.zone[0]),heatBlockName(p.zone[1]),heatBlockName(p.zone[2]));
-    Log.printf("[PWM] GPIO5=%u GPIO6=%u GPIO7=%u driver=%u\n",heaterOutputs_.applied(0),heaterOutputs_.applied(1),heaterOutputs_.applied(2),heaterOutputs_.ready());
+    Log.printf("[PWM] GPIO5=%u GPIO6=%u GPIO7=%u driver=%u leaseExpirations=%lu\n",heaterOutputs_.applied(0),heaterOutputs_.applied(1),heaterOutputs_.applied(2),heaterOutputs_.ready(),static_cast<unsigned long>(heaterOutputs_.deadlineExpirations()));
     Log.printf("[SAFETY] heater=%s reason=%s\n",
                   p.allowed ? "PERMITTED" : (p.reason == HeatBlock::None ? "STANDBY" : "BLOCKED"),
                   heatBlockName(p.reason));

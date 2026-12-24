@@ -96,4 +96,52 @@ int main() {
     const auto p=step(safety,s,16750);assert(!p.allowed);
     heat.update(s,p,16750);for(auto duty:heat.duty)assert(duty==0);
     puts("Safety regression: missing/stale temp, INA/offset, high temp, profile, source, MOS, manual STOP, instant PWM OFF PASS");
+
+    // DEV7: cold start at -37 C, no data is not evidence that heating is safe.
+    auto winter=cold();
+    winter.environmentFresh=true; winter.environmentTemp=-37;
+    winter.battery.chargeMosOn=true;
+    for(float& v:winter.temperatures.bms)v=-37;
+    SafetySupervisor recovery;
+    HeaterControl winterHeat;
+    winter.battery.frameFresh=false;winter.temperatures.bmsFresh=false;
+    winter.ina.fresh=false;
+    assert(coldRecovery(winter,1000));
+    assert(!step(recovery,winter,1000).allowed);
+    winter.environmentFresh=false;
+    assert(!coldRecovery(winter,1000)); // all data missing: cause unknown
+    winter.environmentFresh=true;
+    winter.battery.frameFresh=winter.temperatures.bmsFresh=winter.ina.fresh=true;
+    for(uint32_t now=1250;now<2250;now+=250)assert(!step(recovery,winter,now).allowed);
+    assert(step(recovery,winter,2250).allowed);
+    // Expired PWM lease requalifies: no old duty and no sticky fault.
+    recovery.requireRecovery();
+    assert(step(recovery,winter,2500).reason==HeatBlock::RecoveryConfirm);
+    for(uint32_t now=2750;now<3500;now+=250)assert(!step(recovery,winter,now).allowed);
+    assert(step(recovery,winter,3500).allowed);
+    // Unexpected loop gap cannot count as healthy confirmation.
+    assert(step(recovery,winter,5000).reason==HeatBlock::RecoveryConfirm);
+    for(uint32_t now=5250;now<6000;now+=250)assert(!step(recovery,winter,now).allowed);
+    assert(step(recovery,winter,6000).allowed);
+    winter.otaInProgress=true;
+    assert(step(recovery,winter,6250).reason==HeatBlock::Ota);
+    winter.otaInProgress=false;
+    assert(step(recovery,winter,6500).reason==HeatBlock::RecoveryConfirm);
+    for(uint32_t now=6750;now<7500;now+=250)assert(!step(recovery,winter,now).allowed);
+    assert(step(recovery,winter,7500).allowed);
+    winter.heatingEnabled=false;
+    assert(step(recovery,winter,7750).reason==HeatBlock::Disabled);
+    assert(step(recovery,winter,8000).reason==HeatBlock::Disabled);
+    winter.heatingEnabled=true;
+    assert(step(recovery,winter,8250).reason==HeatBlock::RecoveryConfirm);
+    for(uint32_t now=8500;now<9250;now+=250)assert(!step(recovery,winter,now).allowed);
+    assert(step(recovery,winter,9250).allowed);
+    // Genuine raw overtemperature stops immediately and persists after 3s.
+    winter.temperatures.bms[0]=42;
+    for(uint32_t now=9500;now<=12500;now+=250)
+        assert(step(recovery,winter,now).reason==HeatBlock::OverTemperature);
+    assert(recovery.criticalLatched());
+    winter.temperatures.bms[0]=-37;
+    assert(step(recovery,winter,12750).reason==HeatBlock::FaultLatched);
+    puts("DEV7 cold recovery (-37 C), no blind heat, PWM lease, OTA hold, manual STOP, real overtemp latch PASS");
 }

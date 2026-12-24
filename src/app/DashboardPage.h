@@ -144,11 +144,12 @@ function render(s){
  put('soc',fmt(s.soc,0,'%'));$('ring').style.setProperty('--soc',(s.soc||0)+'%');
  put('v',fmt(s.v,2,' В'));put('a',fmt(s.a,2,' А'));put('w',fmt(s.w,1,' Вт'));
  // Show one temperature per cell, with the validated-mode correction only.
- const cells=t.slice(0,4).map(v=>s.fresh?cellValue(v,s.correction):null);
+ const estimated=Number.isFinite(s.correction);
+ const cells=t.slice(0,4).map(v=>s.fresh&&Number.isFinite(v)?(estimated?cellValue(v,s.correction):v):null);
  const min=Math.min(...cells.filter(Number.isFinite));
  for(let i=0;i<4;i++){
   put('c'+i,fmt(cells[i]));
-  $('c'+i).title=Number.isFinite(cells[i])?'Температура с учётом расчётной поправки':'Нет достоверного измерения';
+  $('c'+i).title=Number.isFinite(cells[i])?(estimated?'Температура с учётом расчётной поправки':'Сырое измерение · поправка не подтверждена'):'Нет достоверного измерения';
   $('c'+i).parentElement.className='cell'+(Number.isFinite(cells[i])&&cells[i]>=40?' bad':cells[i]===min&&min<=10?' cold':'');
  }
  put('heaterW',fmt(s.heaterW,1,' Вт'));
@@ -168,6 +169,12 @@ function render(s){
  const active=s.pwm.some(Boolean);
  put('mode',!s.enabled?'Выключен':active?'Нагрев':blocked?'Заблокирован':'Ожидание','tag '+(active?'warn':blocked?'bad':''));
  const alerts=[];
+ if(s.bound===false)alerts.push('Устройство батареи не привязано');
+ else if(!s.fresh)alerts.push(s.ble?'Связь есть, ожидаем пакет измерений':'Восстанавливаем Bluetooth');
+ if(s.coldRecovery)alerts.push('Холодный запуск · восстанавливаем датчики; нагрев ждёт достоверных условий');
+ if(s.inaFresh===false)alerts.push('Нет свежих данных INA');
+ if(s.fresh&&!estimated)alerts.push('Температура без расчётной поправки');
+ if(s.pwmRecoveries)alerts.push('Восстановлений ШИМ: '+s.pwmRecoveries);
 
  const limit={EVE_LF105_TEMP_LIMITS_EXCEEDED:'Пороги BMS 70/60 °C выходят за рабочий предел ячеек EVE LF105 +55 °C',CELL_OTP_CHARGE_ABOVE_55:'Порог перегрева при заряде выше 55 °C',CELL_OTP_DISCHARGE_ABOVE_55:'Порог перегрева при разряде выше 55 °C'};
  if(!['NONE','DISABLED','BMS_PROFILE','CELL_LIMITS'].includes(s.reason))alerts.push(message(s.reason));
@@ -175,7 +182,7 @@ function render(s){
   alerts.push(limit[s.profileWarning]||(s.profileWarning==='MOS_LIMITS_UNVERIFIED'?message(s.profileWarning):null)||message(s.reason==='CELL_LIMITS'?'CELL_LIMITS':'BMS_PROFILE'));
  if(s.faultLatched&&s.faultReason)alerts.push(message(s.faultReason));
  put('alerts',alerts.join(' · '),blocked?'bad':'warn');
- put('note',s.enabled?'Авто · Пуск при ≤ 10 °C · Остановка при ≥ 15 °C':'Остановка сохраняется после перезапуска. Возобновите вручную.');
+ put('note',s.otaActive?'Автоматика временно приостановлена для обновления':s.enabled?'Авто · Пуск при ≤ 10 °C · Остановка при ≥ 15 °C':'Остановка сохраняется после перезапуска. Возобновите вручную.');
  $('emergencyStop').disabled=busy;
  $('toggle').disabled=busy||s.enabled||!s.driver||s.reason==='OTA';
  $('systemReset').disabled=busy||s.reason==='OTA';
@@ -293,7 +300,7 @@ async function request(path,options={}){
  const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),4500);
  try{
   const res=await fetch('/api/'+path,{cache:'no-store',signal:abort.signal,...options});
-  if(!res.ok)throw Error();return res.status===204?null:await res.json();
+  if(!res.ok)throw Error('HTTP '+res.status);return res.status===204?null:await res.json();
  }finally{clearTimeout(timeout)}
 }
 function warn(text){$('offline').hidden=false;put('offline',text,'bad')}
@@ -312,10 +319,10 @@ async function refresh(){
    catch{revision=-1;}
   }
   await monitorRefresh();
- }catch{
+ }catch(e){
   if(!$("monitorPanel").hidden)put("monitorStatus","Нет связи","warn");
   state=null;revision=-1;disableCommands();$('confirm').close();
-  warn('Связь с контроллером потеряна. Показаны последние данные. Проверьте Wi-Fi.');
+  warn('Нет новых данных контроллера ('+(e.message||'ошибка ответа')+'). Проверьте Wi-Fi; старые значения не являются текущими.');
   put('ble','BLE · нет данных','led muted');put('bms','BMS · нет данных','led muted');
  }finally{polling=false}
 }

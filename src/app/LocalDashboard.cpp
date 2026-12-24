@@ -173,7 +173,10 @@ void LocalDashboard::sendState() {
     const auto& s = *s_;
     const auto& p = *permit_;
     const auto& b = s.battery;
-    StaticJsonDocument<3072> doc;
+    // The local WebServer dispatches on the main loop, not concurrently.
+    // Reuse storage to avoid increasing the ESP32 loop task stack on each poll.
+    static StaticJsonDocument<4096> doc;
+    doc.clear();
     const uint32_t now=millis();
     const auto display=displayTemperatures(s,now);
     uint8_t applied[3];
@@ -206,6 +209,13 @@ void LocalDashboard::sendState() {
     doc["storage"] = storage_.available();
     doc["electronicsOk"] = electronicsOk(s.temperatures);
     doc["ble"] = b.bleConnected;
+    doc["bound"] = b.boundDevice;
+    doc["frameAgeMs"] = b.frameAgeMs;
+    doc["inaFresh"] = s.ina.fresh && now-s.ina.sampledMs<=1250;
+    doc["envFresh"] = s.environmentFresh;
+    doc["otaActive"] = s.otaInProgress;
+    doc["pwmRecoveries"] = outputs_->deadlineExpirations();
+    doc["coldRecovery"] = coldRecovery(s,now);
     doc["fresh"] = b.frameFresh;
     doc["soc"] = b.frameFresh ? b.soc : NAN;
     doc["v"] = b.frameFresh ? b.packVoltage : NAN;

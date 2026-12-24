@@ -5,7 +5,7 @@ static const char smartOtaPage[] PROGMEM=R"OTA_PAGE(
 </style></head><body><main><a href="/">← MagadanBattery</a><h1>Обновление прошивки</h1>
 <section><h2>Интернет</h2><div class="row"><span class="muted">Подключение</span><strong id="net">—</strong></div><form id="wifi"><label>Сеть Wi-Fi<input id="ssid" required maxlength="32" autocomplete="off"></label><label>Пароль<input id="password" maxlength="63" type="password" autocomplete="off"></label><button id="connect">Подключить</button></form></section>
 <section><h2>SmartOTA</h2><div class="row"><span class="muted">Текущая сборка</span><strong id="version">—</strong></div><div class="row"><span class="muted">Новая сборка</span><strong id="next">—</strong></div>
-<p id="status">Ожидание</p><pre id="notes" hidden></pre><progress id="progress" max="100" value="0" hidden></progress><button id="check" disabled>Проверить обновления</button><button id="install" disabled>Установить обновление</button><button id="rollback" disabled>Вернуть предыдущую прошивку</button><p class="muted">При установке подогрев остановится. После обновления включите автоматику вручную. Не отключайте питание.</p><p id="message" aria-live="polite"></p></section>
+<p id="status">Ожидание</p><pre id="notes" hidden></pre><progress id="progress" max="100" value="0" hidden></progress><button id="check" disabled>Проверить обновления</button><button id="install" disabled>Установить обновление</button><button id="rollback" disabled>Вернуть предыдущую прошивку</button><p class="muted">При установке подогрев остановится. После проверки контроллер вернётся в прежний режим; ручная остановка сохранится. Не отключайте питание.</p><p id="message" aria-live="polite"></p></section>
 </main><script>
 'use strict';
 const $=id=>document.getElementById(id);let token='',data=null,busy=false,polling=false;
@@ -18,7 +18,7 @@ async function refresh(){
  try{const s=await api('state');token=s.token;data=await api('ota');
  $('net').textContent=data.wifi?(data.clock?'Подключено':'Синхронизация времени'):'Нет подключения';
  $('version').textContent=data.build;$('next').textContent=data.next??'—';
- $('status').textContent=!data.tls?'В этой сборке отсутствует TLS-хранилище сертификатов. Обновление отключено.':({IDLE:'Готово к проверке',CHECKING:'Проверяем GitHub…',AVAILABLE:'Доступно обновление',UP_TO_DATE:'Установлена актуальная версия',INSTALLING:'Загружаем и проверяем прошивку…',RESTART:'Перезапуск…',ERROR:'Обновление недоступно. Проверьте сеть и релиз.',TRIAL:'Проверка новой прошивки…',ROLLBACK:'Возвращаем прежнюю версию…'})[data.status]||'—';
+ $('status').textContent=!data.tls?'В этой сборке отсутствует TLS-хранилище сертификатов. Обновление отключено.':({IDLE:'Готово к проверке',CHECKING:'Проверяем GitHub…',AVAILABLE:'Доступно обновление',UP_TO_DATE:'Установлена актуальная версия',INSTALLING:'Загружаем и проверяем прошивку…',RESTART:'Перезапуск…',ERROR:'Ошибка: '+(data.error||'проверьте сеть и релиз'),TRIAL:'Проверка новой прошивки…',ROLLBACK:'Возвращаем прежнюю версию…'})[data.status]||'—';
  $('notes').hidden=!data.notes;$('notes').textContent=data.notes||'';
  $('progress').hidden=data.status!=='INSTALLING';$('progress').value=data.progress||0;
  const locked=['CHECKING','INSTALLING','TRIAL','RESTART','ROLLBACK'].includes(data.status);

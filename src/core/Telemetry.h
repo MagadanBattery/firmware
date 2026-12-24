@@ -31,6 +31,7 @@ struct TemperatureSet {
     }
 };
 struct BatteryState {
+    bool boundDevice = false;
     bool bleConnected = false;
     bool mosValid = false;
     int8_t chargerFlag = -1;
@@ -85,6 +86,14 @@ struct SystemSnapshot {
     bool otaInProgress = false;
     bool resetLock = false;
 };
+// Cold recovery is a diagnostic classification, not a heater permit.
+// No inference from missing measurements alone.
+inline bool coldRecovery(const SystemSnapshot& s, uint32_t now) {
+    return s.environmentFresh && isfinite(s.environmentTemp) &&
+        s.environmentTemp<=-20.0f &&
+        (!s.battery.frameFresh || !s.temperatures.bmsFresh ||
+         !s.ina.fresh || now-s.ina.sampledMs>1250u);
+}
 }
 
 

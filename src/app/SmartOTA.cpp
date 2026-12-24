@@ -107,6 +107,7 @@ bool https(const String& url,Transfer& t){
         t.started=millis();t.location="";
         const auto err=esp_http_client_perform(h);
         const int status=esp_http_client_get_status_code(h);
+        Serial.printf("[OTA] HTTPS status=%d error=%s received=%u\n",status,esp_err_to_name(err),static_cast<unsigned>(t.received));
         bool ok=!t.failed&&err==ESP_OK&&status==200&&esp_http_client_is_complete_data_received(h);
         esp_http_client_cleanup(h);
         if(ok)return true;
@@ -141,11 +142,12 @@ void smartOtaEarlyBoot(){
 }
 void SmartOTA::begin(SystemSnapshot& s,HeaterOutputs& outputs){
     s_=&s;outputs_=&outputs;
-    if(trial){s_->otaInProgress=true;s_->heatingEnabled=false;outputs_->allOff();trialStart_=millis();phase_.store(Trial);}
+    if(trial){s_->otaInProgress=true;outputs_->allOff();trialStart_=millis();phase_.store(Trial);}
 }
 bool SmartOTA::stopHeat(){
-    s_->heatingEnabled=false;s_->otaInProgress=true;outputs_->allOff();
-    if(!saveHeatEnabled(false)){s_->otaInProgress=false;return false;}
+    // OTA is a temporary interlock, not the operator's persistent STOP.
+    // Keep the manual enable preference intact across success/failure/reboot.
+    s_->otaInProgress=true;outputs_->allOff();
     return outputs_->ready()&&outputs_->applied(0)==0&&outputs_->applied(1)==0&&outputs_->applied(2)==0;
 }
 void SmartOTA::connect(WebServer& server){
@@ -234,7 +236,10 @@ void SmartOTA::tick(){
     const int p=phase_.load();
     if(p==Trial){
         ++loops_;outputs_->allOff();
-        bool good=guarded&&outputs_->ready()&&s_->ina.fresh&&s_->environmentFresh&&loops_>100;
+        // Climate is advisory, not a heating permit; a missing SHT/AHT sensor
+        // alone must not roll back an otherwise working update.
+        bool good=guarded&&outputs_->ready()&&s_->ina.fresh&&
+            millis()-s_->ina.sampledMs<=1250&&loops_>100;
         if(millis()-trialStart_>=20000&&good){
             auto* running=esp_ota_get_running_partition();
             bool valid=bootloaderTrial?esp_ota_mark_app_valid_cancel_rollback()==ESP_OK:
@@ -248,7 +253,7 @@ void SmartOTA::tick(){
     } else if(p==Restart||p==Rollback){
         outputs_->allOff();delay(300);esp_restart();
     } else if(p==Error&&s_->otaInProgress){
-        outputs_->allOff();s_->otaInProgress=false; // persistent STOP stays in effect
+        outputs_->allOff();s_->otaInProgress=false; // supervisor requalifies; manual STOP unchanged
     }
 }
 void SmartOTA::state(WebServer& server){

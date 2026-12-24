@@ -401,6 +401,8 @@ struct Discovery {
 };
 static QueueHandle_t discoveryResult;
 static bool discovering=false;
+static uint32_t discoveryStarted=0;
+static bool discoveryCancelled=false;
 static uint32_t drops;
 bool bms_serviceActive(){return service;}
 uint32_t bms_serviceSeconds(){return service ? 600-min(600UL,(millis()-serviceStart)/1000U) : 0;}
@@ -474,15 +476,16 @@ static bool linking=false;
 static uint32_t linkStarted=0;
 static bool linkAttempted=false;
 
-void bms_init(String targetMac) {
+bool bms_init(String targetMac) {
     if(!inbox) inbox=xQueueCreate(192,sizeof(BleChunk));
     if(!discoveryResult)discoveryResult=xQueueCreate(1,sizeof(Discovery));
-    if(!inbox){Log.println("[BMS] RX allocation failed");return;}
+    if(!inbox || !discoveryResult){Log.println("[BMS] BLE queue allocation failed; retry pending");return false;}
     targetBmsMac = targetMac;
     if (pServerAddress) delete pServerAddress;
     pServerAddress = new NimBLEAddress(std::string(targetBmsMac.c_str()), BLE_ADDR_PUBLIC);
     doConnect = true;
     Log.println("[BMS] Saved binding loaded");
+    return true;
 }
 
 // Service discovery and subscription may wait seconds for the peer.
@@ -510,9 +513,18 @@ void bms_update(void (*pollIo)()) {
     if(!inbox) return;
     if(discovering){
         Discovery found{};
-        if(!xQueueReceive(discoveryResult,&found,0))return;
+        if(!xQueueReceive(discoveryResult,&found,0)){
+            // Cancel via disconnect, not by deleting the worker while it is
+            // inside NimBLE. Driver retains ownership until discovery returns.
+            if(!discoveryCancelled && millis()-discoveryStarted>=10000u){
+                discoveryCancelled=true;
+                Log.println("[BMS] GATT deadline exceeded; disconnect and retry");
+                if(pClient && pClient->isConnected())pClient->disconnect();
+            }
+            return;
+        }
         discovering=false;
-        if(!found.rx || !found.tx || !pClient->isConnected() || linkEvents.state()!=1){
+        if(discoveryCancelled || !found.rx || !found.tx || !pClient->isConnected() || linkEvents.state()!=1){
             if(pClient->isConnected())pClient->disconnect();
             doConnect=true;
             Log.println("[BMS] GATT discovery or subscription failed");
@@ -548,9 +560,15 @@ void bms_update(void (*pollIo)()) {
         activationAt=millis();
         if(++activationStep==2){ activated=true; lastSettingsRequestMs=activationAt; }
     }
-    if(connected && activated && millis()-lastSettingsRequestMs>=30000){
-        lastSettingsRequestMs=millis();
-        sendReadCommand(0x96);
+    if(connected && activated) {
+        const uint32_t now=millis();
+        const bool dataMissing=!freshTelemetry || now-lastNotifyMs>=BMS_TIMEOUT_MS;
+        const uint32_t interval=dataMissing ? 3000u : 30000u;
+        if(now-lastSettingsRequestMs>=interval){
+            lastSettingsRequestMs=now;
+            if(dataMissing)Log.println("[BMS] Telemetry stale; requesting fresh frame");
+            if(!sendReadCommand(0x96)) { bms_serviceSet(false); return; }
+        }
     }
 
     if (!doConnect || pServerAddress == nullptr) return;
@@ -587,6 +605,8 @@ void bms_update(void (*pollIo)()) {
     doConnect=false;
     Log.println("[BMS] BLE connected");
 
+    discoveryStarted=millis();
+    discoveryCancelled=false;
     discovering=discoveryResult && xTaskCreate(discoverLink,"GATT",6144,nullptr,1,nullptr)==pdPASS;
     if(!discovering){
         pClient->disconnect();doConnect=true;

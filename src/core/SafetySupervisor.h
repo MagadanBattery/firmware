@@ -92,6 +92,8 @@ public:
     HeatPermit evaluate(const SystemSnapshot& s, uint32_t nowMs);
     void restoreCriticalLatch(HeatBlock reason);
     void requestCriticalReset();
+    // Any interrupted measurement/actuator cycle must requalify before heating.
+    void requireRecovery() { recoveryPending_=true; recoveryClock_=false; }
     bool criticalLatched() const { return criticalLatched_; }
     HeatBlock latchedReason() const { return latchedReason_; }
 private:
@@ -111,6 +113,8 @@ private:
     float coldCandidate_[4] = {NAN,NAN,NAN,NAN};
     uint32_t coldSince_[4] = {};
     uint32_t hotSince_ = 0;
+    bool evalSeen_ = false;
+    uint32_t lastEval_ = 0;
     bool recoveryPending_ = true;
     bool recoveryClock_ = false;
     uint32_t recoverySince_ = 0;

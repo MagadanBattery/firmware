@@ -7,9 +7,9 @@ void BmsService::begin() {
     binder_.begin(); // initializes NimBLE and loads the persistent MAC binding
     const String mac = binder_.getBoundMac();
     if (!mac.isEmpty()) {
-        bms_init(mac);
-        started_ = true;
-        Log.println("[BMS] Bound device loaded; BLE manager started");
+        lastInitAttempt_=millis();
+        started_=bms_init(mac);
+        if(started_)Log.println("[BMS] Bound device loaded; BLE manager started");
     } else {
         Log.println("[BMS] No bound device; waiting for explicit confirmation");
     }
@@ -17,10 +17,11 @@ void BmsService::begin() {
 void BmsService::update(SystemSnapshot& s) {
     binder_.update();
     const String mac = binder_.getBoundMac();
-    if (!started_ && !mac.isEmpty()) {
-        bms_init(mac);
-        started_ = true;
-        Log.println("[BMS] Binding confirmed; BLE manager started");
+    s.battery.boundDevice = !mac.isEmpty();
+    if (!started_ && !mac.isEmpty() && millis()-lastInitAttempt_>=3000u) {
+        lastInitAttempt_=millis();
+        started_=bms_init(mac);
+        if(started_)Log.println("[BMS] BLE manager started after retry");
     }
     if (!started_) return;
 

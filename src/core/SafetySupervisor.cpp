@@ -17,10 +17,17 @@ void SafetySupervisor::requestCriticalReset() { resetRequested_ = true; }
 
 HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     HeatPermit p;
+    if(evalSeen_ && now-lastEval_>750u) {
+        requireRecovery();
+        // A loop gap cannot prove sustained overtemperature from a prior sample.
+        hotPending_=false;
+        for(float& candidate : coldCandidate_)candidate=NAN;
+    }
+    evalSeen_=true;lastEval_=now;
     const auto& b = s.battery;
     const auto& t = s.temperatures;
     auto stop = [&](HeatBlock reason, bool recover = false) {
-        if (recover) { recoveryPending_=true; recoveryClock_=false; }
+        if (recover) requireRecovery();
         p.reason = reason;
         p.criticalLatched = criticalLatched_;
         p.latchedReason = latchedReason_;
@@ -71,11 +78,11 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
         hotPending_=false;
     }
     if (hot) return stop(HeatBlock::OverTemperature,true);
-    if (criticalLatched_) return stop(HeatBlock::FaultLatched);
-    if (!s.faultStorageReady) return stop(HeatBlock::FaultStorage);
-    if (s.otaInProgress) return stop(HeatBlock::Ota);
-    if (s.resetLock) return stop(HeatBlock::ResetLock);
-    if (!s.driverReady) return stop(HeatBlock::Driver);
+    if (criticalLatched_) return stop(HeatBlock::FaultLatched,true);
+    if (!s.faultStorageReady) return stop(HeatBlock::FaultStorage,true);
+    if (s.otaInProgress) return stop(HeatBlock::Ota,true);
+    if (s.resetLock) return stop(HeatBlock::ResetLock,true);
+    if (!s.driverReady) return stop(HeatBlock::Driver,true);
     if (!b.connected) return stop(HeatBlock::BmsOffline,true);
     if (!bmsFresh) return stop(HeatBlock::BmsStale,true);
     if (b.cellCount!=4) return stop(HeatBlock::CellCount,true);
@@ -131,11 +138,11 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
           b.packVoltage>=10.0f && b.packVoltage<=14.6f))
         return stop(HeatBlock::PowerFault,true);
 
-    if (!s.heatingEnabled) return stop(HeatBlock::Disabled);
+    if (!s.heatingEnabled) return stop(HeatBlock::Disabled,true);
     if (s.externalSource==SourceState::Fault) return stop(HeatBlock::PowerFault,true);
-    if (s.externalSource==SourceState::Unknown) return stop(HeatBlock::SourceUnknown);
-    if (s.externalSource==SourceState::Confirming) return stop(HeatBlock::Confirming);
-    if (s.externalSource!=SourceState::Present) return stop(HeatBlock::SourceAbsent);
+    if (s.externalSource==SourceState::Unknown) return stop(HeatBlock::SourceUnknown,true);
+    if (s.externalSource==SourceState::Confirming) return stop(HeatBlock::Confirming,true);
+    if (s.externalSource!=SourceState::Present) return stop(HeatBlock::SourceAbsent,true);
 
     // Recover automatically after a short healthy-data interval. No sticky
     // POWER_FAULT, BMS_DATA, TEMP_INVALID or climate sensor faults.

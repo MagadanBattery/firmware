@@ -5,7 +5,7 @@
 #include <NimBLEDevice.h>
 
 // BLE connection and telemetry.
-void bms_init(String targetMac);
+bool bms_init(String targetMac);
 void bms_update(void (*pollIo)()=nullptr);
 float bms_getVoltage();
 float bms_getTemperature();
