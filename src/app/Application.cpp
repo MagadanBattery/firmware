@@ -13,6 +13,7 @@ void Application::begin() {
     Serial.begin(115200);
     heaterOutputs_.begin();
     smartOtaEarlyBoot();
+    boardTemperature_.begin(snapshot_);
     snapshot_.heatingEnabled = loadHeatEnabled();
     faultPrefsReady_ = faultPrefs_.begin("mb-fault", false);
     if (faultPrefsReady_) {
@@ -81,6 +82,7 @@ void Application::update() {
         heaterOutputs_.allOff();
     }
     s.faultResetRequested=false;
+    boardTemperature_.update(s,millis());
     environment_.update(s, millis());
     ina_.update(s.ina, millis());
     bms_.update(s);
@@ -181,6 +183,9 @@ void Application::reportSafety(const HeatPermit& p) {
         source_.lastSourceReset(),
         static_cast<unsigned long>(source_.schedulingGaps()),
         static_cast<unsigned long>(source_.fastRecoveries()));
+    Log.printf("[CHIP TEMP] now=%.2f first=%.2f coldRecovery=%u\n",
+        snapshot_.boardTempFresh?snapshot_.boardTempC:NAN,
+        snapshot_.boardBootTempValid?snapshot_.boardBootTempC:NAN,coldRecovery(snapshot_,now));
     Log.printf("[CLIMATE] dew=%.2f margin=%.2f risk=%s\n",snapshot_.dewPointC,snapshot_.condensationMarginC,snapshot_.condensationRisk);
     Log.printf("[SAFETY] demand=%u coreMin=%.2f profile=%u enabled=%u reserve=%u battery=%u\n",p.preheatDemand,p.bmsMinimumC,snapshot_.battery.profileVerified,snapshot_.heatingEnabled,p.reserve,p.onBattery);
     Log.printf("[ZONES] LEFT=%s RIGHT=%s BOTTOM=%s\n",heatBlockName(p.zone[0]),heatBlockName(p.zone[1]),heatBlockName(p.zone[2]));

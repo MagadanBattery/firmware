@@ -110,6 +110,11 @@ int main() {
     assert(!step(recovery,winter,1000).allowed);
     winter.environmentFresh=false;
     assert(!coldRecovery(winter,1000)); // all data missing: cause unknown
+    winter.boardTempFresh=true;winter.boardTempC=-35;winter.boardTempSampleMs=1000;
+    assert(coldRecovery(winter,1000)); // independent cold silicon measurement
+    assert(!step(recovery,winter,1000).allowed); // diagnosis is never heat permission
+    assert(!coldRecovery(winter,6001)); // stale internal temperature is not evidence
+    winter.boardTempFresh=false;
     winter.environmentFresh=true;
     winter.battery.frameFresh=winter.temperatures.bmsFresh=winter.ina.fresh=true;
     for(uint32_t now=1250;now<2250;now+=250)assert(!step(recovery,winter,now).allowed);

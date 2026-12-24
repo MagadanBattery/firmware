@@ -75,6 +75,9 @@ struct SystemSnapshot {
     bool faultStorageReady = true;
     bool driverReady = false;
     SourceState externalSource = SourceState::Unknown;
+    bool boardTempFresh=false, boardBootTempValid=false;
+    float boardTempC=NAN, boardBootTempC=NAN;
+    uint32_t boardTempSampleMs=0;
     bool environmentFresh = false;
     float environmentC = NAN;
     float environmentTemp = NAN;
@@ -89,8 +92,10 @@ struct SystemSnapshot {
 // Cold recovery is a diagnostic classification, not a heater permit.
 // No inference from missing measurements alone.
 inline bool coldRecovery(const SystemSnapshot& s, uint32_t now) {
-    return s.environmentFresh && isfinite(s.environmentTemp) &&
-        s.environmentTemp<=-20.0f &&
+    const bool coldAir=s.environmentFresh && isfinite(s.environmentTemp) && s.environmentTemp<=-20.0f;
+    const bool coldChip=s.boardTempFresh && now-s.boardTempSampleMs<=5000u &&
+        isfinite(s.boardTempC) && s.boardTempC<=-20.0f;
+    return (coldAir || coldChip) &&
         (!s.battery.frameFresh || !s.temperatures.bmsFresh ||
          !s.ina.fresh || now-s.ina.sampledMs>1250u);
 }

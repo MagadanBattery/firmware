@@ -9,6 +9,7 @@
 #include "../drivers/EnvironmentSensor.h"
 #include "../core/EnvironmentAnalytics.h"
 #include "../drivers/InaMonitor.h"
+#include "../drivers/BoardTemperature.h"
 #include "../core/SourceMonitor.h"
 #include <Preferences.h>
 
@@ -28,6 +29,7 @@ private:
     EnvironmentSensor environment_;
     EnvironmentAnalytics environmentAnalytics_;
     InaMonitor ina_;
+    BoardTemperature boardTemperature_;
     SourceMonitor source_;
     Preferences faultPrefs_;
     HeatPermit permit_;

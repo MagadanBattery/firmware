@@ -231,20 +231,27 @@ void SmartOTA::action(WebServer& server){
     if(xTaskCreate(worker,"smartota",16384,this,1,nullptr)!=pdPASS){fail("NO_MEMORY");s_->otaInProgress=false;server.send(503);return;}
     server.send(202,"application/json","{}");
 }
-void SmartOTA::tick(){
+void SmartOTA::tick(bool dashboardReady){
     if(WiFi.status()==WL_CONNECTED&&!clockStarted_){configTime(0,0,"pool.ntp.org","time.cloudflare.com");clockStarted_=true;}
     const int p=phase_.load();
     if(p==Trial){
         ++loops_;outputs_->allOff();
-        // Climate is advisory, not a heating permit; a missing SHT/AHT sensor
-        // alone must not roll back an otherwise working update.
-        bool good=guarded&&outputs_->ready()&&s_->ina.fresh&&
-            millis()-s_->ina.sampledMs<=1250&&loops_>100;
+        // Validate boot, HTTP/AP initialization, the fail-off driver and loop
+        // operation. A disconnected/frozen peripheral is not proof of bad
+        // firmware: it remains a live heating interlock after trial completion.
+        // An INA/BMS sensor failure must not make a recovery update impossible.
+        bool good=guarded&&dashboardReady&&outputs_->ready()&&
+            !outputs_->applied(0)&&!outputs_->applied(1)&&!outputs_->applied(2)&&loops_>100;
         if(millis()-trialStart_>=20000&&good){
             auto* running=esp_ota_get_running_partition();
             bool valid=bootloaderTrial?esp_ota_mark_app_valid_cancel_rollback()==ESP_OK:
                 running&&esp_ota_set_boot_partition(running)==ESP_OK;
-            if(valid){record.stage=2; if(!saveRecord(record))Serial.println("[OTA] Could not store rollback record"); s_->otaInProgress=false;trial=false;phase_.store(Idle);return;}
+            if(valid){
+                Serial.printf("[OTA] Boot trial PASS; INA=%u BMS=%u ENV=%u (live heat checks remain mandatory)\n",
+                    s_->ina.fresh,s_->battery.frameFresh,s_->environmentFresh);
+                record.stage=2; if(!saveRecord(record))Serial.println("[OTA] Could not store rollback record");
+                s_->otaInProgress=false;trial=false;phase_.store(Idle);return;
+            }
         }
         if(millis()-trialStart_>60000||bootFault){
             if(guarded){if(bootloaderTrial)esp_ota_mark_app_invalid_rollback_and_reboot();else{delay(50);esp_restart();}}

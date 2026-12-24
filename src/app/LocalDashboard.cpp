@@ -216,6 +216,8 @@ void LocalDashboard::sendState() {
     doc["otaActive"] = s.otaInProgress;
     doc["pwmRecoveries"] = outputs_->deadlineExpirations();
     doc["coldRecovery"] = coldRecovery(s,now);
+    doc["chipTemp"] = s.boardTempFresh && now-s.boardTempSampleMs<=5000u ? s.boardTempC : NAN;
+    doc["chipFirstTemp"] = s.boardBootTempValid ? s.boardBootTempC : NAN;
     doc["fresh"] = b.frameFresh;
     doc["soc"] = b.frameFresh ? b.soc : NAN;
     doc["v"] = b.frameFresh ? b.packVoltage : NAN;
@@ -329,7 +331,7 @@ void LocalDashboard::update() {
     history_.record(*s_, *permit_, mask, duty, now);
     storage_.update(history_.data, now);
     weekly_.update(*s_,now);
-    ota_.tick();
+    ota_.tick(active_);
     if (active_) server_.handleClient();
 }
 }

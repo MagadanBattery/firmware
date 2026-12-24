@@ -24,7 +24,7 @@ class SmartOTA {
     bool stopHeat();
 public:
     void begin(SystemSnapshot&,HeaterOutputs&);
-    void tick();
+    void tick(bool dashboardReady);
     void connect(WebServer&);
     void action(WebServer&);
     void state(WebServer&);

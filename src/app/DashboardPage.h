@@ -83,7 +83,7 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 <p class="muted" id="note">Авто · Пуск при ≤ 10 °C · Остановка при ≥ 15 °C</p></section>
 <section><div class="between"><h2>Климат</h2><span class="muted">Внутри корпуса</span></div>
 <div class="list"><div class="row"><span class="muted">Воздух</span><span id="air">—</span></div><div class="row"><span class="muted">Влажность</span><span id="rh">—</span></div>
-<div class="row"><span class="muted">Точка росы</span><span id="dew">—</span></div><div class="row"><span class="muted">Риск конденсации</span><span id="risk">—</span></div>
+<div class="row"><span class="muted">Кристалл ESP32</span><span id="chipTemp">—</span></div><div class="row"><span class="muted">Первое измерение кристалла</span><span id="chipFirst">—</span></div><div class="row"><span class="muted">Точка росы</span><span id="dew">—</span></div><div class="row"><span class="muted">Риск конденсации</span><span id="risk">—</span></div>
 <div class="row"><span class="muted">Запас до росы / инея</span><span id="margin">—</span></div>
 <p class="muted">Риск по температуре ячеек.</p>
 </div></section></div></div>
@@ -186,6 +186,7 @@ function render(s){
  $('emergencyStop').disabled=busy;
  $('toggle').disabled=busy||s.enabled||!s.driver||s.reason==='OTA';
  $('systemReset').disabled=busy||s.reason==='OTA';
+ put('chipTemp',temp(s.chipTemp));put('chipFirst',temp(s.chipFirstTemp));
  put('air',temp(t[9]));put('rh',fmt(s.humidity,1,' %'));put('dew',temp(s.dew));
  put('margin',temp(s.margin));
  put('risk',({NORMAL:'Низкий',HIGH:'Высокий',WARNING:'Повышенный',CONDENSATION_POSSIBLE:'Возможен конденсат'})[s.risk]||'Нет данных',s.risk==='NORMAL'?'good':s.risk==='UNKNOWN'?'muted':s.risk==='CONDENSATION_POSSIBLE'?'bad':'warn');
