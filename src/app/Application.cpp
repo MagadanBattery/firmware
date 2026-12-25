@@ -42,7 +42,7 @@ void Application::begin() {
     dashboard_.begin(snapshot_, permit_, heaterOutputs_);
     Log.printf("\n[MagadanBattery] %s | %s\n", MAGADAN_FW_VERSION, MAGADAN_BOARD_NAME);
     Log.println("[SAFETY] AUTOMOTIVE: manual STOP persists across reboot; HEAT ON explicitly resumes.");
-    Log.println("[HEAT CURVE] AUTO frost -> +10C; MANUAL 10..60 min, max PWM=64");
+    Log.println("[HEAT CURVE] AUTO frost -> +10C; MANUAL 10..60 min, PWM 0..100%; 4 schedules require arming");
 }
 
 void Application::readConsole() {
@@ -54,6 +54,7 @@ void Application::readConsole() {
             if (length && length < sizeof(line)) {
                 line[length] = 0;
                 if (!strcmp(line, "HEAT OFF")) {
+                    dashboard_.pauseSchedule();
                     snapshot_.heatingEnabled=false;
                     snapshot_.manualHeat.cancel();
                     heaterOutputs_.allOff();
@@ -125,12 +126,13 @@ void Application::update() {
         heaterControl_=HeaterControl{};safety_.requireRecovery();
         Log.println("[MANUAL] Timer expired; heating OFF");
     }
+    s.driverReady = heaterOutputs_.ready();
+    dashboard_.serviceSchedule(now);
     // A mode change is a fresh start, not a continuation of old PWM duty.
     if(s.manualHeat.active(now)!=lastManualMode_) {
         lastManualMode_=s.manualHeat.active(now);
         heaterControl_=HeaterControl{};safety_.requireRecovery();
     }
-    s.driverReady = heaterOutputs_.ready();
     if (heaterOutputs_.consumeDeadlineExpiry()) {
         heaterControl_ = HeaterControl{};
         safety_.requireRecovery();

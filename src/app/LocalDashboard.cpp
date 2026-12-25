@@ -2,6 +2,8 @@
 #include "DualLogger.h"
 #include "../drivers/BMSLegacy/BMSManager.h"
 #include "DashboardPage.h"
+#include "SkinPage.h"
+#include "TimersPage.h"
 #include "WeatherPage.h"
 #include "SmartOTAPage.h"
 #include "SmartOTAVersion.h"
@@ -54,6 +56,7 @@ void LocalDashboard::begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOu
     weekly_.begin(storage_.available());
     driveDiagnostics_.begin(storage_.available());
     ota_.begin(s,outputs);
+    schedule_.begin();
     WiFi.mode(WIFI_AP);
     const uint64_t mac = ESP.getEfuseMac();
     char serial[17];
@@ -80,11 +83,33 @@ void LocalDashboard::begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOu
         server_.sendHeader("X-Frame-Options", "DENY");
         server_.send_P(200, "text/html; charset=utf-8", dashboardPage);
     });
+    server_.on("/skin.css",HTTP_GET,[this](){
+        if(!authorize())return;
+        server_.sendHeader("Cache-Control","no-store");
+        server_.send_P(200,"text/css; charset=utf-8",magadanSkin);
+    });
+    server_.on("/api/skins",HTTP_GET,[this](){
+        if(!authorize())return;
+        server_.sendHeader("Cache-Control","no-store");
+        server_.send_P(200,"application/json; charset=utf-8",skinCatalog);
+    });
+    server_.on("/skins.js",HTTP_GET,[this](){
+        if(!authorize())return;
+        server_.sendHeader("Cache-Control","no-store");
+        server_.send_P(200,"application/javascript; charset=utf-8",skinScript);
+    });
+    server_.on("/timers.js",HTTP_GET,[this](){
+        if(!authorize())return;
+        server_.sendHeader("Cache-Control","no-store");
+        server_.send_P(200,"application/javascript; charset=utf-8",timersScript);
+    });
     server_.on("/weather.js",HTTP_GET,[this](){
         if(!authorize())return;
         server_.sendHeader("Cache-Control","no-store");
         server_.send_P(200,"application/javascript; charset=utf-8",weatherScript);
     });
+    server_.on("/api/timers",HTTP_GET,[this](){if(authorize())sendSchedule();});
+    server_.on("/api/timers",HTTP_POST,[this](){if(mutationAuthorized())scheduleCommand();});
     server_.on("/api/weather-report",HTTP_POST,[this](){if(mutationAuthorized())weatherReport();});
     server_.on("/api/state", HTTP_GET, [this]() { if (!authorize()) return; sendState(); });
     server_.on("/api/bms-settings", HTTP_GET, [this]() { if (!authorize()) return; sendSettings(); });
@@ -135,6 +160,7 @@ void LocalDashboard::resetFault() {
         server_.header("X-Magadan-Token") != token_) { server_.send(403); return; }
     if (s_->otaInProgress || s_->resetLock) { server_.send(409); return; }
     s_->resetLock=true;
+    schedule_.pause();
     s_->manualHeat.cancel();
     outputs_->allOff();
     s_->faultResetRequested = true;
@@ -178,6 +204,7 @@ void LocalDashboard::command() {
     s_->manualStopReason=value=="0"?"OPERATOR_STOP":"NONE";
     outputs_->allOff();
     if (value == "0") {
+        if(server_.arg("scope")!="session")schedule_.pause();
         s_->heatingEnabled=false;
         if (!saveHeatEnabled(false)) { token_=randomKey(); server_.send(503); return; }
     } else {
@@ -190,6 +217,70 @@ void LocalDashboard::command() {
     }
     token_ = randomKey();
     server_.send(204);
+}
+
+void LocalDashboard::serviceSchedule(uint32_t now) {
+    const int index=schedule_.dueSlot(*s_,now);
+    if(index<0)return;
+    const auto& slot=schedule_.calendar.config.slots[index];
+    outputs_->allOff();
+    if(startManualHeat(*s_,now,slot.duration,slot.power)){
+        schedule_.status="STARTED";
+        Log.printf("[SCHEDULE] Slot %d started: %u min, %u%%; live safety qualification required\n",index+1,slot.duration,slot.power);
+    }else{
+        schedule_.status="SKIPPED";
+        Log.printf("[SCHEDULE] Slot %d rejected\n",index+1);
+    }
+}
+
+void LocalDashboard::sendSchedule(){
+    StaticJsonDocument<1536> doc;
+    doc["armed"]=schedule_.calendar.armed();
+    doc["status"]=schedule_.status;
+    const uint64_t epoch=time(nullptr);
+    if(HeatSchedule::validClock(epoch))doc["epoch"]=epoch;
+    else doc["epoch"]=nullptr;
+    auto slots=doc.createNestedArray("slots");
+    for(const auto& slot:schedule_.calendar.config.slots){
+        auto v=slots.createNestedObject();
+        v["enabled"]=bool(slot.enabled);v["hour"]=slot.hour;v["minute"]=slot.minute;
+        v["days"]=slot.days;v["duration"]=slot.duration;v["power"]=slot.power;
+    }
+    String json;serializeJson(doc,json);server_.sendHeader("Cache-Control","no-store");
+    server_.send(200,"application/json",json);
+}
+
+void LocalDashboard::scheduleCommand(){
+    const String action=server_.arg("action");
+    if(action=="pause"){schedule_.pause();sendSchedule();return;}
+    if(s_->otaInProgress||s_->resetLock){server_.send(409,"application/json","{\"error\":\"RESET_LOCK\"}");return;}
+    auto number=[&](const char* key,uint32_t limit,uint32_t& result){
+        const String v=server_.arg(key);
+        if(v.isEmpty()||v.length()>10)return false;
+        uint64_t n=0;
+        for(unsigned i=0;i<v.length();i++){if(v[i]<'0'||v[i]>'9')return false;n=n*10u+unsigned(v[i]-'0');if(n>limit)return false;}
+        result=uint32_t(n);return true;
+    };
+    if(action=="save"){
+        uint32_t i,h,m,d,duration,power,enabled;
+        if(!number("slot",3,i)||!number("hour",23,h)||!number("minute",59,m)||
+           !number("days",127,d)||!number("duration",60,duration)||!number("power",100,power)||
+           !number("enabled",1,enabled)||duration<10||(enabled&&!power)){
+            server_.send(400,"application/json","{\"error\":\"INVALID_TIMER\"}");return;
+        }
+        auto next=schedule_.calendar.config;
+        auto& slot=next.slots[i];slot.enabled=enabled;slot.hour=h;slot.minute=m;slot.days=d;slot.duration=duration;slot.power=power;
+        if(!schedule_.save(next)){server_.send(503,"application/json","{\"error\":\"NVS_WRITE_FAILED\"}");return;}
+        sendSchedule();return;
+    }
+    if(action=="arm"){
+        uint32_t epoch;
+        if(!number("epoch",UINT32_MAX,epoch)||!weekly_.sync(epoch)||!schedule_.arm(epoch,millis())){
+            server_.send(409,"application/json","{\"error\":\"CLOCK_ERROR\"}");return;
+        }
+        sendSchedule();return;
+    }
+    server_.send(400);
 }
 
 void LocalDashboard::manualCommand(){
@@ -339,6 +430,7 @@ void LocalDashboard::sendState() {
     doc["w"] = b.frameFresh ? b.packVoltage*b.currentA : NAN;
     doc["source"] = sourceName(s.externalSource);
     doc["enabled"] = s.heatingEnabled;
+    doc["scheduleArmed"]=schedule_.calendar.armed();
     doc["manualActive"] = s.manualHeat.active(now);
     doc["manualStopReason"] = s.manualStopReason;
     doc["manualRemainingSec"] = (s.manualHeat.remainingMs(now)+999u)/1000u;

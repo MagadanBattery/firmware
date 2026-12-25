@@ -30,6 +30,9 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror tools/test_weather.cpp -o /tmp/test_weather
           /tmp/test_weather
           node tools/test_weather_ui.js
+          g++ -std=c++17 -Wall -Wextra -Werror tools/test_heat_schedule.cpp -o /tmp/test_heat_schedule
+          /tmp/test_heat_schedule
+          node tools/test_timers_ui.js
       - name: Compile
         run: python -m platformio run -e esp32s3_n16r8
       - name: Verify artifact and hash

@@ -9,6 +9,26 @@ const DEFAULT={name:'Магадан',label:'Магадан, Россия',lat:59
 const LOCATION='mb.weather.place.v1', CACHE='mb.weather.cache.v1';
 const MAX_AGE=7200, REFRESH=30*60*1000;
 const weatherNumber=x=>Number.isFinite(x)&&x>=-90&&x<=65;
+const bounded=(x,min,max)=>Number.isFinite(x)&&x>=min&&x<=max?x:null;
+function weatherExtras(c,u){
+ return {
+  feels:u?.apparent_temperature==='°C'&&weatherNumber(c.apparent_temperature)?c.apparent_temperature:null,
+  wind:u?.wind_speed_10m==='m/s'?bounded(c.wind_speed_10m,0,120):null,
+  direction:u?.wind_direction_10m==='°'?bounded(c.wind_direction_10m,0,360):null,
+  humidity:u?.relative_humidity_2m==='%'?bounded(c.relative_humidity_2m,0,100):null,
+  pressure:u?.surface_pressure==='hPa'?bounded(c.surface_pressure,300,1100):null
+ };
+}
+function weatherDirection(deg){return bounded(deg,0,360)===null?'':['С','СВ','В','ЮВ','Ю','ЮЗ','З','СЗ'][Math.round(deg/45)%8]}
+function instrumentWeatherDetails(sample,expired){
+ if(!sample||expired)return {feels:'Ощущается —',wind:'Ветер —',humidity:'Влажность —',pressure:'Давление —'};
+ const x=sample.extra||{},w=bounded(x.wind,0,120),h=bounded(x.humidity,0,100),p=bounded(x.pressure,300,1100);
+ const d=weatherDirection(x.direction);
+ return {feels:'Ощущается '+(weatherNumber(x.feels)?Math.round(x.feels)+' °C':'—'),
+  wind:w===null?'Ветер —':'≋ '+Math.round(w)+' м/с'+(d?' '+d:''),
+  humidity:h===null?'Влажность —':'💧 '+Math.round(h)+'%',
+  pressure:p===null?'Давление —':Math.round(p*0.750061683)+' мм рт. ст.'};
+}
 const validPlace=p=>p&&typeof p.name==='string'&&p.name.length>0&&p.name.length<=100&&
  typeof p.label==='string'&&p.label.length<=180&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lon)&&Math.abs(p.lon)<=180;
 const placeKey=p=>p.lat.toFixed(5)+','+p.lon.toFixed(5);
@@ -35,7 +55,7 @@ function decode(data,place,now){
  }
  if(hours.length<6||hours.length>7)throw Error('Неполный прогноз');
  return {key:placeKey(place),observed:c.time,fetched:now,temp:c.temperature_2m,code:c.weather_code,
-  hours,minimum:Math.min(...hours.map(x=>x.temp)),tag:tagOf(place,c.time)};
+  hours,minimum:Math.min(...hours.map(x=>x.temp)),tag:tagOf(place,c.time),extra:weatherExtras(c,data.current_units)};
 }
 function validCache(s,p,now){
  if(!s||s.key!==placeKey(p)||!Number.isInteger(s.observed)||!Number.isFinite(s.fetched)||
@@ -67,7 +87,7 @@ const riskLabels={
  NORMAL:'Нет основания для раннего прогрева по текущим данным'
 };
 if(typeof module!=='undefined'&&module.exports){
- module.exports={DEFAULT,decode,age,validCache,icon,tagOf,placeKey};return;
+ module.exports={DEFAULT,decode,age,validCache,icon,tagOf,placeKey,instrumentWeatherDetails};return;
 }
 const el=id=>document.getElementById(id);
 const put=(id,t)=>{const n=el(id);if(n)n.textContent=t};
@@ -83,6 +103,16 @@ function render(){
  const [glyph,description]=sample?icon(sample.code):['🌡️','Нет данных'];
  put('weatherIcon',glyph);put('weatherTemp',sample?fmt(sample.temp):'— °C');
  put('weatherPlace',place.name+(sample&&old?' · архив':''));
+ const details=instrumentWeatherDetails(sample,old);
+ put('instrumentWeatherPlace',place.name);
+ put('instrumentWeatherIcon',old?'🌡️':glyph);
+ put('instrumentWeatherTemp',old?'—':fmt(sample.temp));
+ put('instrumentWeatherDesc',old?'Нет свежих данных':description);
+ put('instrumentWeatherFeels',details.feels);
+ put('instrumentWeatherWind',details.wind);
+ put('instrumentWeatherHumidity',details.humidity);
+ put('instrumentWeatherPressure',details.pressure);
+ put('instrumentWeatherAge',sample&&old?'Прогноз устарел':'');
  el('weatherToggle').title=sample?description+' · '+place.label:'Погода · '+place.label;
  put('weatherCityLabel',place.label);
  put('weatherDetails',sample?description+' · '+fmt(sample.temp):'Нет данных о погоде');
@@ -116,7 +146,7 @@ async function refresh(force=false){
  const requested=place;
  try{
   const q=new URLSearchParams({latitude:String(requested.lat),longitude:String(requested.lon),
-   current:'temperature_2m,weather_code',hourly:'temperature_2m',forecast_days:'2',timezone:'GMT',timeformat:'unixtime',temperature_unit:'celsius'});
+   current:'temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m',wind_speed_unit:'ms',hourly:'temperature_2m',forecast_days:'2',timezone:'GMT',timeformat:'unixtime',temperature_unit:'celsius'});
   const data=await requestJson('https://api.open-meteo.com/v1/forecast?'+q);
   if(placeKey(requested)!==placeKey(place))return;
   sample=decode(data,place,Date.now());save(CACHE,sample);status='Open-Meteo · модель погоды';
@@ -162,6 +192,8 @@ async function findCity(){
  finally{searching=false;el('weatherFind').disabled=false}
 }
 el('weatherToggle').onclick=()=>{const p=el('weatherPanel');p.hidden=!p.hidden;el('weatherToggle').setAttribute('aria-expanded',String(!p.hidden));if(!p.hidden)render()};
+const instrument=el('instrumentWeather');
+if(instrument)instrument.onclick=()=>{const p=el('weatherPanel');p.hidden=false;el('weatherToggle').setAttribute('aria-expanded','true');render();p.scrollIntoView({block:'start',behavior:'smooth'})};
 el('weatherRefresh').onclick=()=>refresh(true);
 el('weatherFind').onclick=findCity;
 el('weatherResetCity').onclick=()=>choose(DEFAULT);

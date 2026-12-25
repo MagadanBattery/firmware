@@ -6,6 +6,7 @@
 #include "WeeklyHistory.h"
 #include "SmartOTA.h"
 #include "DriveDiagnostics.h"
+#include "HeatScheduleService.h"
 #include "../core/WeatherIntelligence.h"
 
 namespace Magadan {
@@ -13,6 +14,8 @@ class LocalDashboard {
 public:
     void begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOutputs& outputs);
     void update();
+    void serviceSchedule(uint32_t now);
+    void pauseSchedule(){schedule_.pause();}
 private:
     WebServer server_{80};
     SystemSnapshot* s_ = nullptr;
@@ -28,6 +31,9 @@ private:
     SmartOTA ota_;
     DriveDiagnostics driveDiagnostics_;
     WeatherIntelligence weather_;
+    HeatScheduleService schedule_;
+    void sendSchedule();
+    void scheduleCommand();
     bool mutationAuthorized();
     void sendState();
     void weatherReport();

@@ -3,100 +3,10 @@
 
 namespace Magadan {
 static const char dashboardPage[] PROGMEM = R"MB(<!doctype html>
-<html lang="ru"><head>
+<html lang="ru" data-skin="magadan"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MagadanBattery · Контроль батареи</title>
-<style>
-:root{color-scheme:dark;--bg:#0b1115;--card:#131d23;--line:#28363e;--text:#edf5f6;--muted:#a0b2bb;--mint:#66e3b2;--blue:#77beff;--amber:#ffc078;--red:#ff918a}
-*{box-sizing:border-box}body{margin:0;color:var(--text);background:var(--bg);font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
-main{width:min(1080px,94%);margin:auto;padding-bottom:24px}header,.row,.between,.brand,.links,.reading,.key{display:flex;align-items:center;gap:12px}
-header,.row,.between{justify-content:space-between}header{padding:24px 0}.brand{font-weight:720;font-size:21px;letter-spacing:-.7px}.brand span{color:var(--mint)}
-small,.muted,footer{color:var(--muted);font-size:13px}.links{flex-wrap:wrap;font-size:13px;gap:18px}.led:before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;border-radius:50%;margin-right:7px;vertical-align:2px}
-.good{color:var(--mint)}.warn{color:var(--amber)}.bad{color:var(--red)}.blue{color:var(--blue)}.hidden,[hidden]{display:none!important}
-section,.summary,dialog{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;min-width:0}
-.summary{display:grid;grid-template-columns:1.05fr repeat(3,1fr);align-items:center;gap:16px;background:linear-gradient(110deg,#16332f,#132328 38%,var(--card) 75%)}
-.metric{padding-left:24px;border-left:1px solid #35494b}.metric strong,.ring strong{font-size:clamp(23px,3vw,34px);letter-spacing:-1px;font-weight:600;white-space:nowrap}.metric small{display:block;margin-bottom:4px}
-.ring{display:grid;place-items:center;width:108px;aspect-ratio:1;border-radius:100%;background:conic-gradient(var(--mint) var(--soc,0%),#304646 0)}
-.ring div{background:#152c2c;width:96px;height:96px;border-radius:100%;display:grid;align-content:center;justify-items:center}.ring strong{font-size:26px}
-.charge{display:grid;justify-items:center}.grid,.bottom{display:grid;gap:16px;margin-top:16px;grid-template-columns:1.3fr 1fr}.side{display:grid;gap:16px;grid-template-rows:auto 1fr;min-width:0}
-h2,h3,p{margin:0}h2{font-size:18px;letter-spacing:-.35px;font-weight:620}h3{font-weight:600;font-size:12px;letter-spacing:1.3px;color:var(--muted);text-transform:uppercase;margin:20px 0 12px}
-.cells{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.cell{border:1px solid var(--line);border-radius:12px;padding:11px 6px;text-align:center;background:#10191e}.cell b{display:block;font-size:21px;font-weight:580;margin-top:5px}
-.cold{border-color:#44749a;color:#90ceff;background:#152733}.zone,.divider{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
-.zone .row{margin-bottom:6px}.row b,.between b{font-weight:580}.row b:last-child,.reading b{font-size:18px}
-.track{height:5px;background:#2c3b43;border-radius:8px;overflow:hidden;margin-top:9px}.track div{height:100%;background:var(--amber);transition:width .25s}
-.tag{border-radius:20px;padding:4px 10px;background:#21323a;font-size:13px;font-weight:550}.key{gap:7px}.key i{width:9px;height:9px;display:inline-block;border-radius:50%;background:var(--c)}
-.list{display:grid;gap:10px;margin-top:14px}.list .row{gap:12px}.list .row span:last-child{text-align:right;font-weight:530}
-button,select{background:#213039;color:var(--text);border:1px solid #384b54;font:inherit;border-radius:10px;padding:10px 14px;cursor:pointer}
-button.primary{color:#08261d;background:var(--mint);border-color:transparent;font-weight:650}button.stop{background:#492a29;border-color:#764341;color:#ffbcb6}button:disabled{opacity:.55;cursor:default}
-button:enabled:hover{filter:brightness(1.12)}button:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
-#toggle,#emergencyStop,#systemReset,#manualStart{width:100%;margin-top:10px}#alerts{font-size:14px;line-height:1.5;margin-top:10px}#alerts:empty{margin:0}
-dialog{max-width:min(400px,94%);color:var(--text)}dialog p{margin:14px 0 22px}dialog::backdrop{background:#03080bc9}
-#coldChargeAlert{padding:12px 15px;border-radius:12px;background:#422826;margin-bottom:10px;font-weight:650}#offline{padding:12px 15px;border-radius:12px;background:#422826;margin-bottom:14px}#chart{display:block;width:100%;height:174px;margin-top:10px;touch-action:pan-y}
-.legend{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:13px}#log{max-height:232px;overflow-y:auto;margin-top:12px;padding-right:6px}
-.entry{display:grid;grid-template-columns:auto 1fr;gap:13px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}time{color:var(--muted);font:13px/1.6 monospace}
-footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height:20px;margin-top:8px}
-@media(max-width:850px){.grid,.bottom{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr;grid-template-rows:auto}.summary{gap:8px}.metric{padding-left:15px}.ring{width:88px}.ring div{width:78px;height:78px}.ring strong{font-size:21px}}
-@media(max-width:640px){header{flex-wrap:wrap;gap:10px;padding:16px 2px}.links{gap:14px}.summary{grid-template-columns:1.15fr 1fr;gap:16px 8px;padding:16px}.metric:nth-child(3){border:0;padding:0 6px;text-align:center}.side{grid-template-columns:1fr}.grid,.bottom,.side{gap:12px}.grid,.bottom{margin-top:12px}section{padding:16px}.cell b{font-size:18px}.cells{gap:5px}.cell small{font-size:12px}.row,.between{gap:6px}.brand{font-size:20px}.zone small{font-size:12px}h2{font-size:17px}body{font-size:14px}footer{flex-wrap:wrap}}
-.mb-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:6px 0 12px}.mb-tabs button{padding:9px 5px;font-weight:600;min-width:0}.mb-tabs button[aria-selected="true"]{color:var(--mint);border-color:#49876f;background:#17352d}
-#chartsPanel,#monitorPanel{padding:14px;min-width:0}.chart-time{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-bottom:8px}.chart-time button,.chart-tools button{font-size:12px;padding:7px 3px;white-space:nowrap;min-width:0}.chart-time button[aria-pressed="true"]{border-color:var(--mint);color:var(--mint);background:#18362e}
-.chart-tools{display:flex;gap:4px;align-items:center;margin-bottom:4px}.chart-tools button{padding:6px 11px}.chart-tools small{flex:1;min-width:0;font-size:11px;overflow-wrap:anywhere}
-#unifiedChart{width:100%;height:390px;display:block;touch-action:pan-y;background:#10191e;border-radius:8px}
-#chartChecks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin-top:8px}
-.series-tile{min-width:0;min-height:38px;display:flex;gap:6px;align-items:center;justify-content:flex-start;padding:6px 7px;border-radius:7px;background:#172229;border-color:#34434c;text-align:left;font-size:12px;line-height:1.15;overflow-wrap:anywhere}
-.series-tile i{width:9px;height:9px;flex:0 0 9px;background:var(--series);border-radius:2px;opacity:.65}.series-tile[aria-pressed="true"]{border-color:var(--series);background:var(--series-bg);color:var(--series)}.series-tile[aria-pressed="true"] i{opacity:1;box-shadow:0 0 7px var(--series)}
-#chartReadout{display:flex;flex-wrap:wrap;gap:3px 9px;font-size:11px;padding:6px 0;overflow-wrap:anywhere}#chartHint{font-size:11px;line-height:1.3;margin-top:7px}
-.monitor-grid{display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);gap:8px;align-items:start}.monitor-pane{min-width:0;display:grid;gap:7px}.monitor-heading{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.monitor-heading h2{font-size:16px}.monitor-tools{display:flex;gap:5px;flex-wrap:wrap}.monitor-tools button,.monitor-pane button{font-size:12px;padding:7px 8px}
-.monitor-console,.chat-stream{display:block;width:100%;height:350px;min-width:0;overflow:auto;background:#0c1419;color:#9be7bf;border:1px solid var(--line);border-radius:8px;padding:9px;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical;margin:0}
-.chat-stream{color:var(--text);font:13px/1.45 system-ui,sans-serif;resize:none}.chat-msg{padding:9px;margin:0 0 7px;border-radius:8px;background:#1a2931;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}.chat-msg[data-role="user"]{background:#17342d;border:1px solid #2d5749}.chat-msg small{display:block;margin-bottom:4px;color:var(--muted)}
-.transfer-bar{display:grid;align-content:center;gap:8px;align-self:stretch}.transfer-bar button{padding:9px 2px;font-size:24px;line-height:1;background:#17352d;border-color:#49876f;color:var(--mint)}
-.monitor-pane textarea,.monitor-pane input{font:13px system-ui,sans-serif;min-width:0;width:100%;padding:8px;background:#0d171c;color:var(--text);border:1px solid var(--line);border-radius:8px;resize:vertical}.monitor-pane textarea{min-height:60px}.monitor-pane details{font-size:12px;color:var(--muted)}.monitor-pane details[open]{display:grid;gap:6px}.monitor-pane summary{cursor:pointer}.monitor-pane label{display:block;margin-top:5px}.monitor-note{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
-@media(max-width:640px){header{padding:10px 0 5px;gap:5px}.links{gap:7px;font-size:11px}.brand{font-size:19px}.mb-tabs{margin-top:5px;margin-bottom:8px}.mb-tabs button{padding:7px 3px;font-size:13px}#chartsPanel,#monitorPanel{padding:9px}#unifiedChart{height:280px}.series-tile{font-size:11px;min-height:34px;padding:4px;gap:5px}#chartChecks{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.monitor-grid{grid-template-columns:minmax(0,1fr);gap:8px}.transfer-bar{display:flex;justify-content:center;gap:8px}.transfer-bar button{flex:1;font-size:20px;padding:7px}.monitor-console,.chat-stream{height:230px}}
-.monitor-pane textarea.monitor-console{font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;color:#9be7bf;min-height:180px;height:350px;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}
-@media(max-width:640px){.monitor-pane textarea.monitor-console{height:230px}.transfer-bar button:first-child::after{content:"  Логи в GPT";font-size:12px;vertical-align:middle}.transfer-bar button:last-child::after{content:"  Команда";font-size:12px;vertical-align:middle}}
-/* Compact outdoor-weather chip. Inner battery sensors remain separate. */
-.weather-chip{display:flex;align-items:center;gap:7px;padding:5px 9px;border-radius:11px;background:#17242c;text-align:left;white-space:nowrap;line-height:1.1;margin-left:auto}
-.weather-chip #weatherIcon{font-size:23px}.weather-chip b{display:block;font-size:17px;font-weight:650}.weather-chip small{font-size:10px;display:block;margin-top:3px;max-width:90px;overflow:hidden;text-overflow:ellipsis}
-#weatherPanel{margin:5px 0 12px;padding:14px}#weatherPanel .weather-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 14px;margin:12px 0}
-#weatherPanel input{min-width:0;width:100%;padding:8px;background:#213039;color:inherit;border:1px solid #384b54;border-radius:8px;font:inherit}
-#weatherHours{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin:8px 0}#weatherHours div{background:#10191e;border-radius:8px;padding:6px 2px;text-align:center}#weatherHours b{display:block;font-size:12px}#weatherHours small{font-size:10px}
-#weatherMatches{display:grid;gap:5px;margin:6px 0}#weatherMatches button{text-align:left;font-size:12px;padding:7px}
-@media(max-width:640px){header .links{width:100%;justify-content:space-between}.weather-chip{padding:4px 7px}.weather-chip #weatherIcon{font-size:19px}.weather-chip b{font-size:15px}.weather-chip small{max-width:72px}}
-/* Touch-first controls: no numeric input field or keyboard zoom. */
-.manual-control-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 6px}
-.manual-control{min-width:0;background:#10191e;border:1px solid var(--line);border-radius:14px;padding:8px 6px;text-align:center}
-.manual-control-label{display:block;color:var(--muted);font-size:12px;line-height:1.2}
-.manual-wheel-wrap{position:relative;width:min(100%,112px);height:114px;margin:7px auto 0}
-.manual-wheel-wrap:before{content:"";position:absolute;inset:38px 0 38px;background:#1f363c;border:1px solid #40646b;border-radius:9px;pointer-events:none}
-.manual-wheel{position:relative;height:114px;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;scrollbar-width:none;user-select:none;-webkit-user-select:none;outline-offset:3px}
-.manual-wheel::-webkit-scrollbar{display:none}.manual-wheel-spacer,.manual-wheel-item{height:38px;display:grid;place-items:center;flex:none}
-.manual-wheel-item{scroll-snap-align:center;font-size:19px;color:#81939c;font-weight:450;line-height:1}
-.manual-wheel-item.selected{color:var(--text);font-size:26px;font-weight:700}
-.manual-wheel[aria-disabled="true"]{overflow:hidden;opacity:.65}.manual-wheel[aria-disabled="true"] .manual-wheel-item.selected{color:var(--text)}
-.manual-knob{position:relative;width:min(100%,140px);aspect-ratio:1;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none;outline-offset:3px;border-radius:50%;cursor:grab}
-.manual-knob:active{cursor:grabbing}.manual-knob[aria-disabled="true"]{cursor:default;opacity:.6}
-.manual-knob svg{width:100%;height:100%;display:block;overflow:visible}.manual-knob-value{position:absolute;inset:0;display:grid;place-content:center;pointer-events:none;line-height:1.1}
-.manual-knob-value strong{font-size:25px;letter-spacing:-.7px}.manual-knob-value small{font-size:10px;margin-top:3px}
-.manual-control small{font-size:11px}.manual-pwm-label{font-size:12px;margin:3px 0 6px;min-height:18px}
-#manualPowerApply{width:100%;margin-top:5px;padding:9px 5px}
-#manualStart{position:relative;display:flex;justify-content:center;align-items:center;gap:8px;min-height:52px;overflow:hidden;font-weight:700;touch-action:manipulation;transition:background .2s,border-color .2s}
-#manualStart:disabled{opacity:1}#manualStart[data-phase="offline"]:disabled,#manualStart[data-phase="blocked"]:disabled{opacity:.55}
-#manualStart[data-phase="sending"],#manualStart[data-phase="waiting"]{background:#3e3423;border-color:#967344;color:#ffe1a3}
-#manualStart[data-phase="heating"]{background:#3b201b;border-color:#f16e46;color:#ffe5cf;animation:heatButtonGlow 2.2s ease-in-out infinite}
-#manualStart[data-phase="error"]{background:#452a2a;border-color:#87443f;color:#ffd2ce}
-#manualStart[data-phase="zero"]{background:#203039;border-color:#40515b;color:#d4e4e9}
-.manual-status-light{width:10px;height:10px;flex:none;border-radius:50%;background:#687b85}
-#manualStart[data-phase="idle"] .manual-status-light{background:#176d52}
-#manualStart[data-phase="waiting"] .manual-status-light,#manualStart[data-phase="sending"] .manual-status-light{background:#f7b755;animation:manualPulse 1.8s ease-in-out infinite}
-#manualStart[data-phase="heating"] .manual-status-light{background:#ff754a;box-shadow:0 0 9px #ff683a}
-#manualStart[data-phase="error"] .manual-status-light{background:#ff8f85}
-.manual-indicators{display:flex;gap:4px;position:absolute;right:9px;bottom:5px}
-.manual-indicators i{background:currentColor;opacity:.19;width:5px;height:5px;border-radius:100%}
-.manual-indicators i.on{background:#ff9b64;opacity:1;box-shadow:0 0 5px #ff7b37;animation:manualPulse 1.8s ease-in-out infinite}
-.manual-indicators i:nth-child(2){animation-delay:.2s}.manual-indicators i:nth-child(3){animation-delay:.4s}
-@keyframes heatButtonGlow{0%,100%{box-shadow:inset 0 0 8px #f26c3530,0 0 4px #f26c3520}50%{box-shadow:inset 0 0 25px #f26c3550,0 0 14px #f26c3540}}
-@keyframes manualPulse{0%,100%{opacity:.65}50%{opacity:1}}
-@media(prefers-reduced-motion:reduce){#manualStart,.manual-status-light,.manual-indicators i{animation:none!important}}
-</style></head>
+<link rel="stylesheet" href="/skin.css" id="activeSkin"></head>
 <body><main>
 <header><div class="brand"><svg width="40" height="32" viewBox="0 0 40 32" fill="none" stroke="#66e3b2" stroke-width="2.6" stroke-linejoin="round"><rect x="2" y="4" width="32" height="24" rx="6"/><path d="M37 12v8M6 22l8-12 5 8 4-6 7 10"/></svg><div>Magadan<span>Battery</span></div><small>2.0</small></div>
 <button type="button" class="weather-chip" id="weatherToggle" aria-expanded="false" aria-controls="weatherPanel" aria-label="Погода"><span id="weatherIcon">🌡️</span><span><b id="weatherTemp">— °C</b><small id="weatherPlace">Магадан</small></span></button>
@@ -132,12 +42,50 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 <div id="alerts" aria-live="polite"></div>
 <div class="divider"><div class="row"><b>Ручной нагрев</b><strong id="manualTime">—</strong></div>
 <div class="manual-control-grid">
-  <div class="manual-control"><span class="manual-control-label">Таймер · мин</span><div class="manual-wheel-wrap"><div id="manualMinutes" class="manual-wheel" role="spinbutton" tabindex="0" aria-label="Продолжительность в минутах" aria-valuemin="10" aria-valuemax="60" aria-valuenow="10" aria-valuetext="10 минут"><div class="manual-wheel-spacer" aria-hidden="true"></div></div></div><small>Прокрутите</small></div>
-  <div class="manual-control"><span class="manual-control-label">PWM ручного пуска</span><div id="manualKnob" class="manual-knob" role="slider" tabindex="0" aria-label="Заданный PWM ручного нагрева, реальные проценты" aria-valuemin="0" aria-valuemax="100" aria-valuenow="25"><svg viewBox="0 0 150 150" aria-hidden="true"><path d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" fill="none" stroke="#30414b" stroke-width="9" stroke-linecap="round"/><path id="manualPowerArc" d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" pathLength="100" stroke-dasharray="25 100" fill="none" stroke="#ff574e" stroke-width="4.25" stroke-linecap="round"/><circle id="manualPowerThumb" cx="24.2" cy="54.0" r="4.3" fill="#ffd7cc"/><text x="26" y="130" fill="#a0b2bb" font-size="10">0</text><text x="108" y="130" fill="#a0b2bb" font-size="10">100</text></svg><div class="manual-knob-value"><strong id="manualPowerValue">25%</strong><small>задано PWM</small></div></div><small id="manualPowerTarget">Диапазон 0–100% PWM</small></div>
+<div class="manual-instrument">
+ <div class="instrument-head"><div class="instrument-brand"><svg viewBox="0 0 40 32" fill="none" stroke="#66e3b2" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="32" height="24" rx="6"/><path d="M37 12v8M6 22l8-12 5 8 4-6 7 10"/></svg><b>Magadan<span>Battery</span></b><small>2.0</small></div><span class="instrument-mode">Ручной подогрев</span></div>
+ <div class="instrument-body">
+  <div id="manualKnob" class="manual-knob" role="slider" tabindex="0" aria-label="Заданный PWM ручного нагрева, реальные проценты" aria-valuemin="0" aria-valuemax="100" aria-valuenow="25"><svg viewBox="0 0 360 360" font-family="system-ui, sans-serif" aria-hidden="true">
+<defs>
+ <radialGradient id="mbDialFace" cx=".49" cy=".35" r=".75"><stop stop-color="#122b3b"/><stop offset=".7" stop-color="#06121d"/><stop offset="1" stop-color="#02080e"/></radialGradient>
+ <linearGradient id="mbMetal" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#f8ffff"/><stop offset=".15" stop-color="#526371"/><stop offset=".31" stop-color="#a8b8c2"/><stop offset=".49" stop-color="#24323e"/><stop offset=".76" stop-color="#e1e9ee"/><stop offset="1" stop-color="#43525e"/></linearGradient>
+ <linearGradient id="mbRed" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#a81922"/><stop offset=".5" stop-color="#ff494d"/><stop offset="1" stop-color="#ff7968"/></linearGradient>
+ <filter id="mbBlueGlow" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ <filter id="mbRedGlow" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<circle cx="180" cy="180" r="143" fill="#04111d" stroke="#15446c" stroke-width="4"/>
+<circle cx="180" cy="180" r="143" fill="none" stroke="#51c5ff" stroke-width="1.5" filter="url(#mbBlueGlow)"/>
+<line x1="263.56" y1="279.59" x2="271.92" y2="289.54" stroke="#cef4ff" stroke-width="2.3"/><text x="281.56" y="304.54" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">+15°</text><line x1="255.94" y1="291.62" x2="260.44" y2="298.23" stroke="#7ab1d1" stroke-width="1.1"/><line x1="244.34" y1="298.68" x2="248.15" y2="305.72" stroke="#7ab1d1" stroke-width="1.1"/><line x1="232.08" y1="304.55" x2="235.17" y2="311.93" stroke="#7ab1d1" stroke-width="1.1"/><line x1="217.84" y1="304.37" x2="221.63" y2="316.81" stroke="#cef4ff" stroke-width="2.3"/><text x="225.99" y="334.66" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">+10°</text><line x1="206.11" y1="312.45" x2="207.66" y2="320.30" stroke="#7ab1d1" stroke-width="1.1"/><line x1="192.67" y1="314.40" x2="193.42" y2="322.37" stroke="#7ab1d1" stroke-width="1.1"/><line x1="179.09" y1="315.00" x2="179.04" y2="323.00" stroke="#7ab1d1" stroke-width="1.1"/><line x1="166.06" y1="309.25" x2="164.67" y2="322.18" stroke="#cef4ff" stroke-width="2.3"/><text x="163.06" y="340.59" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">+5°</text><line x1="152.11" y1="312.09" x2="150.46" y2="319.91" stroke="#7ab1d1" stroke-width="1.1"/><line x1="138.97" y1="308.61" x2="136.54" y2="316.24" stroke="#7ab1d1" stroke-width="1.1"/><line x1="126.25" y1="303.84" x2="123.07" y2="311.18" stroke="#7ab1d1" stroke-width="1.1"/><line x1="116.52" y1="293.45" x2="110.17" y2="304.79" stroke="#cef4ff" stroke-width="2.3"/><text x="102.84" y="321.38" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">0°</text><line x1="102.57" y1="290.59" x2="97.98" y2="297.14" stroke="#7ab1d1" stroke-width="1.1"/><line x1="91.84" y1="282.24" x2="86.62" y2="288.30" stroke="#7ab1d1" stroke-width="1.1"/><line x1="82.01" y1="272.86" x2="76.21" y2="278.37" stroke="#7ab1d1" stroke-width="1.1"/><line x1="77.13" y1="259.48" x2="66.84" y2="267.43" stroke="#cef4ff" stroke-width="2.3"/><text x="54.97" y="280.10" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">−5°</text><line x1="65.42" y1="251.39" x2="58.63" y2="255.62" stroke="#7ab1d1" stroke-width="1.1"/><line x1="58.82" y1="239.51" x2="51.64" y2="243.03" stroke="#7ab1d1" stroke-width="1.1"/><line x1="53.45" y1="227.02" x2="45.96" y2="229.81" stroke="#7ab1d1" stroke-width="1.1"/><line x1="54.21" y1="212.80" x2="41.63" y2="216.08" stroke="#cef4ff" stroke-width="2.3"/><text x="27.11" y="223.37" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">−10°</text><line x1="46.61" y1="200.76" x2="38.70" y2="201.99" stroke="#7ab1d1" stroke-width="1.1"/><line x1="45.19" y1="187.25" x2="37.21" y2="187.68" stroke="#7ab1d1" stroke-width="1.1"/><line x1="45.15" y1="173.66" x2="37.16" y2="173.28" stroke="#7ab1d1" stroke-width="1.1"/><line x1="51.42" y1="160.87" x2="38.56" y2="158.96" stroke="#cef4ff" stroke-width="2.3"/><text x="23.72" y="160.25" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">−15°</text><line x1="49.14" y1="146.81" x2="41.39" y2="144.85" stroke="#7ab1d1" stroke-width="1.1"/><line x1="53.14" y1="133.83" x2="45.62" y2="131.09" stroke="#7ab1d1" stroke-width="1.1"/><line x1="58.43" y1="121.31" x2="51.22" y2="117.83" stroke="#7ab1d1" stroke-width="1.1"/><line x1="69.20" y1="112.00" x2="58.12" y2="105.20" stroke="#cef4ff" stroke-width="2.3"/><text x="45.34" y="100.85" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">−20°</text><line x1="72.62" y1="98.18" x2="66.26" y2="93.33" stroke="#7ab1d1" stroke-width="1.1"/><line x1="81.39" y1="87.80" x2="75.55" y2="82.33" stroke="#7ab1d1" stroke-width="1.1"/><line x1="91.16" y1="78.35" x2="85.89" y2="72.33" stroke="#7ab1d1" stroke-width="1.1"/><line x1="104.72" y1="74.01" x2="97.19" y2="63.41" stroke="#cef4ff" stroke-width="2.3"/><text x="88.51" y="54.69" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">−25°</text><line x1="113.29" y1="62.64" x2="109.33" y2="55.68" stroke="#7ab1d1" stroke-width="1.1"/><line x1="125.42" y1="56.52" x2="122.19" y2="49.21" stroke="#7ab1d1" stroke-width="1.1"/><line x1="138.11" y1="51.66" x2="135.63" y2="44.06" stroke="#7ab1d1" stroke-width="1.1"/><line x1="152.29" y1="52.99" x2="149.52" y2="40.29" stroke="#cef4ff" stroke-width="2.3"/><text x="146.32" y="29.13" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">−30°</text><line x1="164.63" y1="45.88" x2="163.72" y2="37.93" stroke="#7ab1d1" stroke-width="1.1"/><line x1="178.19" y1="45.01" x2="178.08" y2="37.01" stroke="#7ab1d1" stroke-width="1.1"/><line x1="191.77" y1="45.51" x2="192.46" y2="37.54" stroke="#7ab1d1" stroke-width="1.1"/><line x1="204.29" y1="52.29" x2="206.72" y2="39.52" stroke="#cef4ff" stroke-width="2.3"/><text x="209.52" y="28.28" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">−35°</text><line x1="218.43" y1="50.59" x2="220.71" y2="42.92" stroke="#7ab1d1" stroke-width="1.1"/><line x1="231.24" y1="55.10" x2="234.28" y2="47.70" stroke="#7ab1d1" stroke-width="1.1"/><line x1="243.54" y1="60.89" x2="247.30" y2="53.83" stroke="#7ab1d1" stroke-width="1.1"/><line x1="252.41" y1="72.03" x2="259.65" y2="61.23" stroke="#cef4ff" stroke-width="2.3"/><text x="268.00" y="52.28" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">−40°</text><line x1="266.08" y1="76.00" x2="271.18" y2="69.84" stroke="#7ab1d1" stroke-width="1.1"/><line x1="276.10" y1="85.18" x2="281.79" y2="79.56" stroke="#7ab1d1" stroke-width="1.1"/><line x1="285.14" y1="95.32" x2="291.37" y2="90.31" stroke="#7ab1d1" stroke-width="1.1"/><line x1="288.93" y1="109.05" x2="299.83" y2="101.96" stroke="#cef4ff" stroke-width="2.3"/><text x="312.39" y="97.27" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">−45°</text><line x1="299.96" y1="118.07" x2="307.06" y2="114.40" stroke="#7ab1d1" stroke-width="1.1"/><line x1="305.57" y1="130.44" x2="313.01" y2="127.50" stroke="#7ab1d1" stroke-width="1.1"/><line x1="309.92" y1="143.31" x2="317.62" y2="141.14" stroke="#7ab1d1" stroke-width="1.1"/><line x1="308.03" y1="157.43" x2="320.83" y2="155.17" stroke="#cef4ff" stroke-width="2.3"/><text x="335.60" y="156.06" fill="#b9e8ff" font-size="12" font-weight="550" text-anchor="middle">−50°</text>
+<circle cx="180" cy="180" r="119" fill="#09121b" stroke="#253749" stroke-width="4"/>
+<path d="M101.51 258.49 A111 111 0 1 1 258.49 258.49" fill="none" stroke="#3b2226" stroke-width="16" stroke-linecap="round"/>
+<path id="manualPowerArc" d="M101.51 258.49 A111 111 0 1 1 258.49 258.49" stroke-dasharray="130.769 523.075" fill="none" stroke="url(#mbRed)" stroke-width="8" stroke-linecap="round" filter="url(#mbRedGlow)"/>
+<circle cx="180" cy="180" r="99" fill="url(#mbMetal)" stroke="#b9c9d2" stroke-width="1"/>
+<circle cx="180" cy="180" r="95" fill="#253340"/>
+<g><path d="M180.00 91.00 L180.00 84.00" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M184.37 91.11 L184.71 84.12" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M188.72 91.43 L189.41 84.46" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M193.06 91.96 L194.09 85.04" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M197.36 92.71 L198.73 85.84" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M201.63 93.67 L203.33 86.88" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M205.84 94.83 L207.87 88.13" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M209.98 96.20 L212.34 89.61" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M214.06 97.77 L216.74 91.31" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M218.05 99.54 L221.05 93.22" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M221.95 101.51 L225.25 95.34" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M225.76 103.66 L229.35 97.66" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M229.45 106.00 L233.33 100.18" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M233.02 108.51 L237.19 102.89" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M236.46 111.20 L240.90 105.79" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M239.77 114.06 L244.47 108.87" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M242.93 117.07 L247.88 112.12" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M245.94 120.23 L251.13 115.53" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M248.80 123.54 L254.21 119.10" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M251.49 126.98 L257.11 122.81" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M254.00 130.55 L259.82 126.67" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M256.34 134.24 L262.34 130.65" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M258.49 138.05 L264.66 134.75" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M260.46 141.95 L266.78 138.95" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M262.23 145.94 L268.69 143.26" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M263.80 150.02 L270.39 147.66" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M265.17 154.16 L271.87 152.13" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M266.33 158.37 L273.12 156.67" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M267.29 162.64 L274.16 161.27" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M268.04 166.94 L274.96 165.91" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M268.57 171.28 L275.54 170.59" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M268.89 175.63 L275.88 175.29" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M269.00 180.00 L276.00 180.00" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M268.89 184.37 L275.88 184.71" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M268.57 188.72 L275.54 189.41" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M268.04 193.06 L274.96 194.09" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M267.29 197.36 L274.16 198.73" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M266.33 201.63 L273.12 203.33" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M265.17 205.84 L271.87 207.87" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M263.80 209.98 L270.39 212.34" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M262.23 214.06 L268.69 216.74" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M260.46 218.05 L266.78 221.05" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M258.49 221.95 L264.66 225.25" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M256.34 225.76 L262.34 229.35" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M254.00 229.45 L259.82 233.33" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M251.49 233.02 L257.11 237.19" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M248.80 236.46 L254.21 240.90" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M245.94 239.77 L251.13 244.47" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M242.93 242.93 L247.88 247.88" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M239.77 245.94 L244.47 251.13" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M236.46 248.80 L240.90 254.21" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M233.02 251.49 L237.19 257.11" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M229.45 254.00 L233.33 259.82" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M225.76 256.34 L229.35 262.34" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M221.95 258.49 L225.25 264.66" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M218.05 260.46 L221.05 266.78" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M214.06 262.23 L216.74 268.69" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M209.98 263.80 L212.34 270.39" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M205.84 265.17 L207.87 271.87" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M201.63 266.33 L203.33 273.12" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M197.36 267.29 L198.73 274.16" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M193.06 268.04 L194.09 274.96" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M188.72 268.57 L189.41 275.54" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M184.37 268.89 L184.71 275.88" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M180.00 269.00 L180.00 276.00" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M175.63 268.89 L175.29 275.88" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M171.28 268.57 L170.59 275.54" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M166.94 268.04 L165.91 274.96" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M162.64 267.29 L161.27 274.16" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M158.37 266.33 L156.67 273.12" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M154.16 265.17 L152.13 271.87" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M150.02 263.80 L147.66 270.39" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M145.94 262.23 L143.26 268.69" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M141.95 260.46 L138.95 266.78" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M138.05 258.49 L134.75 264.66" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M134.24 256.34 L130.65 262.34" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M130.55 254.00 L126.67 259.82" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M126.98 251.49 L122.81 257.11" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M123.54 248.80 L119.10 254.21" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M120.23 245.94 L115.53 251.13" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M117.07 242.93 L112.12 247.88" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M114.06 239.77 L108.87 244.47" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M111.20 236.46 L105.79 240.90" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M108.51 233.02 L102.89 237.19" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M106.00 229.45 L100.18 233.33" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M103.66 225.76 L97.66 229.35" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M101.51 221.95 L95.34 225.25" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M99.54 218.05 L93.22 221.05" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M97.77 214.06 L91.31 216.74" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M96.20 209.98 L89.61 212.34" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M94.83 205.84 L88.13 207.87" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M93.67 201.63 L86.88 203.33" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M92.71 197.36 L85.84 198.73" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M91.96 193.06 L85.04 194.09" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M91.43 188.72 L84.46 189.41" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M91.11 184.37 L84.12 184.71" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M91.00 180.00 L84.00 180.00" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M91.11 175.63 L84.12 175.29" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M91.43 171.28 L84.46 170.59" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M91.96 166.94 L85.04 165.91" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M92.71 162.64 L85.84 161.27" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M93.67 158.37 L86.88 156.67" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M94.83 154.16 L88.13 152.13" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M96.20 150.02 L89.61 147.66" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M97.77 145.94 L91.31 143.26" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M99.54 141.95 L93.22 138.95" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M101.51 138.05 L95.34 134.75" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M103.66 134.24 L97.66 130.65" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M106.00 130.55 L100.18 126.67" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M108.51 126.98 L102.89 122.81" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M111.20 123.54 L105.79 119.10" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M114.06 120.23 L108.87 115.53" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M117.07 117.07 L112.12 112.12" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M120.23 114.06 L115.53 108.87" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M123.54 111.20 L119.10 105.79" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M126.98 108.51 L122.81 102.89" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M130.55 106.00 L126.67 100.18" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M134.24 103.66 L130.65 97.66" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M138.05 101.51 L134.75 95.34" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M141.95 99.54 L138.95 93.22" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M145.94 97.77 L143.26 91.31" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M150.02 96.20 L147.66 89.61" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M154.16 94.83 L152.13 88.13" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M158.37 93.67 L156.67 86.88" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M162.64 92.71 L161.27 85.84" stroke="#e4edf1" stroke-width="1.5" opacity=".8"/><path d="M166.94 91.96 L165.91 85.04" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M171.28 91.43 L170.59 84.46" stroke="#667985" stroke-width="1.5" opacity=".8"/><path d="M175.63 91.11 L175.29 84.12" stroke="#667985" stroke-width="1.5" opacity=".8"/></g>
+<circle cx="180" cy="180" r="88" fill="url(#mbDialFace)" stroke="#d7e2e8" stroke-width="1.4"/>
+<circle cx="180" cy="180" r="84.5" fill="none" stroke="#64818f" stroke-width=".7"/>
+<g id="manualPowerThumb" transform="translate(77.45 137.52) rotate(-67.5)" filter="url(#mbRedGlow)"><rect x="-11" y="-6" width="22" height="12" rx="6" fill="#ff534c" stroke="#fff4e8" stroke-width="2.3"/></g>
+<g id="manualTempMarker" visibility="hidden" filter="url(#mbBlueGlow)"><path d="M0 -139 L0 -150" stroke="#e5faff" stroke-width="4" stroke-linecap="round"/></g>
+<path d="M166 114h6v-11h7v11h7v-11h7v11h5" fill="none" stroke="#d1efff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="180" y="129" font-size="12" fill="#c1d9e8" text-anchor="middle">Частота ШИМ</text>
+<text id="manualFrequency" x="180" y="149" font-size="19" font-weight="700" fill="#f3faff" text-anchor="middle">— Гц</text>
+<path d="M118 160H242M118 211H242" stroke="#5b7687" stroke-width=".8"/>
+<text id="manualCellTemp" x="180" y="190" font-size="34" font-weight="750" fill="#79d9ff" text-anchor="middle">— °C</text>
+<text x="180" y="204" font-size="10" fill="#b6d5e7" text-anchor="middle">мин. температура ячеек</text>
+<text x="180" y="225" font-size="11" fill="#d0e2ec" text-anchor="middle">PWM · задано</text>
+<text id="manualPowerValue" x="180" y="255" font-size="31" font-weight="750" fill="#ff514d" text-anchor="middle">25%</text>
+<text x="103" y="274" font-size="11" fill="#ffb5a9" text-anchor="middle">0%</text><text x="257" y="274" font-size="11" fill="#ffb5a9" text-anchor="middle">100%</text>
+</svg></div>
+  <button type="button" class="instrument-weather" id="instrumentWeather" aria-label="Погода, открыть прогноз" aria-controls="weatherPanel"><span class="iw-title">Погода</span><span class="iw-place" id="instrumentWeatherPlace">Магадан</span><span class="iw-current"><span class="iw-icon" id="instrumentWeatherIcon">🌡️</span><strong class="iw-temp" id="instrumentWeatherTemp">—</strong></span><span class="iw-detail" id="instrumentWeatherFeels">Ощущается —</span><span id="instrumentWeatherDesc">Нет данных</span><span class="iw-detail" id="instrumentWeatherWind">Ветер —</span><span class="iw-detail" id="instrumentWeatherHumidity">Влажность —</span><span class="iw-detail" id="instrumentWeatherPressure">Давление —</span><span class="iw-stale" id="instrumentWeatherAge"></span></button>
+ </div>
+ <div class="instrument-stats"><div><small>⚡ Мощность (расч.)</small><b id="instrumentHeaterW">— Вт</b></div><div><small>Диапазон ШИМ</small><b id="manualPowerTarget">0–100%</b></div><div><small>Плавный пуск/регулировка</small><b>Включены</b></div></div>
+</div>
+<button type="button" class="timer-open" id="timerOpen"><span><small>Таймеры подогрева</small><strong id="timerOpenLabel">10 мин</strong></span><span id="timerScheduleBadge">4 расписания ›</span></button>
+<div id="timerWheelSource" hidden><div class="manual-wheel-wrap"><div id="manualMinutes" class="manual-wheel" role="spinbutton" tabindex="0" aria-label="Продолжительность в минутах" aria-valuemin="10" aria-valuemax="60" aria-valuenow="10" aria-valuetext="10 минут"><div class="manual-wheel-spacer" aria-hidden="true"></div></div></div></div>
 </div>
 <p class="muted manual-pwm-label" id="manualApplied">Фактический PWM —</p>
 <button type="button" class="primary" id="manualPowerApply" hidden disabled>Применить мощность</button>
-<button type="button" class="primary" id="manualStart" data-phase="offline" disabled><span class="manual-status-light" aria-hidden="true"></span><span id="manualButtonText">Нет связи</span><span class="manual-indicators" aria-hidden="true"><i id="manualLed0"></i><i id="manualLed1"></i><i id="manualLed2"></i></span></button>
+<button type="button" class="primary" id="manualStart" data-phase="offline" disabled><span class="manual-frost" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="manual-fire" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="manual-status-light" aria-hidden="true"></span><span class="manual-button-label"><span id="manualButtonText">Нет связи</span><small id="manualButtonSub" hidden></small></span><span class="manual-indicators" aria-hidden="true"><i id="manualLed0"></i><i id="manualLed1"></i><i id="manualLed2"></i></span></button>
 <p id="manualFeedback" aria-live="polite" class="muted"></p>
 <p class="muted" style="margin-top:6px">Резерв 60% при разряде. После таймера — стоп.</p></div>
 <button type="button" class="stop" id="emergencyStop" disabled>Аварийная остановка</button>
@@ -152,7 +100,7 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 </div></section></div></div>
 <div class="bottom">
 <section><div class="between"><h2>События</h2><small>Запуск · время работы</small></div><div id="log"></div></section></div>
-<section><div class="between"><h2>Прошивка</h2><a href="/update" style="color:#66e3b2">Обновление</a></div></section><footer class="between"><span>MagadanBattery 2.0</span><span id="uptime">—</span></footer>
+<section><div class="between"><h2>Прошивка</h2><a href="/update" style="color:#66e3b2">Обновление</a></div></section><footer class="between"><span>MagadanBattery 2.0</span><span id="skinSelector" hidden></span><span id="uptime">—</span></footer>
 </div><section id="chartsPanel" hidden aria-label="Графики">
 <div id="chartPeriods" class="chart-time" aria-label="Период"></div>
 <div class="chart-tools"><small id="chartStatus">Ожидание данных</small><button type="button" id="zoomOut" aria-label="Уменьшить масштаб">−</button><button type="button" id="zoomIn" aria-label="Увеличить масштаб">+</button><button type="button" id="liveChart">Сейчас</button></div>
@@ -217,18 +165,23 @@ for(let n=10;n<=60;n++){
 }
 const lastSpacer=document.createElement('div');lastSpacer.className='manual-wheel-spacer';lastSpacer.setAttribute('aria-hidden','true');manualWheel.append(lastSpacer);
 function manualIdleLabel(){
- if($('manualStart').dataset.phase==='idle')put('manualButtonText','Пуск · '+manualSelectedMinutes+' мин');
+ if($('manualStart').dataset.phase==='idle')$('manualStart').setAttribute('aria-label','Включить подогрев на '+manualSelectedMinutes+' мин');
 }
 function manualReadMinutes(){
+ if(manualWheel.offsetHeight===0)return manualSelectedMinutes;
  const n=manualMinutesFromScroll(manualWheel.scrollTop);
  if(manualSelectedMinutes!==n||!manualRows[n-10].classList.contains('selected')){
   manualSelectedMinutes=n;manualRows.forEach((row,i)=>row.classList.toggle('selected',i===n-10));
-  manualWheel.setAttribute('aria-valuenow',String(n));manualWheel.setAttribute('aria-valuetext',n+' мин');manualIdleLabel();
+  manualWheel.setAttribute('aria-valuenow',String(n));manualWheel.setAttribute('aria-valuetext',n+' мин');manualIdleLabel();if(typeof window!=='undefined'&&window.MagadanTimers)window.MagadanTimers.durationChanged(n);
  }
  return n;
 }
 function manualSetMinutes(n){
- n=manualClamp(n,10,60);manualWheel.scrollTop=(n-10)*MANUAL_ROW;manualReadMinutes();
+ n=manualClamp(n,10,60);manualSelectedMinutes=n;
+ manualRows.forEach((row,i)=>row.classList.toggle('selected',i===n-10));
+ manualWheel.setAttribute('aria-valuenow',String(n));manualWheel.setAttribute('aria-valuetext',n+' мин');
+ if(manualWheel.offsetHeight!==0)manualWheel.scrollTop=(n-10)*MANUAL_ROW;
+ manualIdleLabel();if(typeof window!=='undefined'&&window.MagadanTimers)window.MagadanTimers.durationChanged(n);
 }
 manualWheel.addEventListener('scroll',manualReadMinutes,{passive:true});
 manualWheel.addEventListener('click',e=>{
@@ -246,13 +199,14 @@ function manualDutyPercent(duty){return duty===255?100:duty*100/256}
 function manualPercentLabel(p){return String(Math.round(p*10)/10)+'%'}
 function manualDrawPower(){
  const p=manualPowerSelected,deg=(-135+270*p/100)*Math.PI/180;
- put('manualPowerValue',manualPercentLabel(p));put('manualPowerTarget','Диапазон 0–100% PWM');
+ put('manualPowerValue',manualPercentLabel(p));put('manualPowerTarget','0–100%');
  manualKnob.setAttribute('aria-valuemax','100');manualKnob.setAttribute('aria-valuenow',String(p));manualKnob.setAttribute('aria-valuetext',p+'% заданного PWM');
  const arc=$('manualPowerArc'),thumb=$('manualPowerThumb');
- arc.setAttribute('stroke-dasharray',p+' 100');arc.setAttribute('stroke-width',String(2+9*p/100));
- arc.setAttribute('stroke','rgb(255,'+Math.round(140-65*p/100)+','+Math.round(125-65*p/100)+')');
+ const arcLength=111*1.5*Math.PI;
+ arc.setAttribute('stroke-dasharray',(arcLength*p/100).toFixed(3)+' '+arcLength.toFixed(3));arc.setAttribute('stroke-width',String(3+14*p/100));
+ arc.setAttribute('stroke','url(#mbRed)');
  arc.style.visibility=p?'visible':'hidden';
- thumb.setAttribute('cx',String(75+55*Math.sin(deg)));thumb.setAttribute('cy',String(75-55*Math.cos(deg)));
+ thumb.setAttribute('transform','translate('+(180+111*Math.sin(deg))+' '+(180-111*Math.cos(deg))+') rotate('+(-135+270*p/100)+')');
  const apply=$('manualPowerApply'),running=!!(state&&state.manualActive);
  apply.hidden=!running;
  const changed=running&&Number.isInteger(state.manualPower)&&p!==state.manualPower;
@@ -271,7 +225,9 @@ function manualPointerValue(e){
 manualKnob.addEventListener('pointerdown',e=>{
  if(manualKnob.getAttribute('aria-disabled')==='true'||(e.pointerType==='mouse'&&e.button!==0))return;
  const r=manualKnob.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2;
- if(Math.hypot(dx,dy)<r.width*.19)return;
+ const radius=Math.hypot(dx,dy)/r.width;
+ // The blue temperature scale is read-only. Drag the red/metal ring to set PWM.
+ if(radius<.235||radius>.36)return;
  e.preventDefault();manualPointer=e.pointerId;manualKnob.setPointerCapture(e.pointerId);manualSetPower(manualPointerValue(e),true);
 });
 manualKnob.addEventListener('pointermove',e=>{if(manualPointer===e.pointerId)manualSetPower(manualPointerValue(e),true)});
@@ -281,8 +237,31 @@ manualKnob.addEventListener('keydown',e=>{
  const p=manualPowerSelected,next={ArrowRight:p+1,ArrowUp:p+1,ArrowLeft:p-1,ArrowDown:p-1,PageUp:p+10,PageDown:p-10,Home:0,End:100}[e.key];
  if(next!==undefined){e.preventDefault();manualSetPower(next,true)}
 });
-function setManualButton(phase,label,pwm=[]){
- const btn=$('manualStart');btn.dataset.phase=phase;put('manualButtonText',label);
+// Decorative temperature effect only. Use all four fresh raw cell readings,
+// never outdoor weather, CPU temperature, inferred or last-known values.
+function manualButtonTemperature(s){
+ if(!s||s.fresh!==true||s.tempsFresh!==true||s.tempGrace||s.tempInvalidMask!==0||!Number.isFinite(s.tempAgeMs)||s.tempAgeMs>2500||!Array.isArray(s.t)||s.t.length<4||['BMS_OFFLINE','BMS_STALE','BMS_TEMP_INVALID'].includes(s.reason))return null;
+ const cells=s.t.slice(0,4);return cells.every(v=>Number.isFinite(v)&&v>-55&&v<125&&v!==85)?Math.min(...cells):null;
+}
+function renderInstrument(s){
+ const t=manualButtonTemperature(s),marker=$('manualTempMarker');
+ put('manualCellTemp',Number.isFinite(t)?(t<0?'−':t>0?'+':'')+Math.abs(t).toFixed(1).replace('.',',')+'°C':'— °C');
+ marker.setAttribute('visibility',Number.isFinite(t)?'visible':'hidden');
+ if(Number.isFinite(t))marker.setAttribute('transform','translate(180 180) rotate('+(140+(15-Math.max(-50,Math.min(15,t)))*300/65)+')');
+ put('manualFrequency',s&&s.driver?'1 000 Гц':'— Гц');
+ put('instrumentHeaterW',s?fmt(s.heaterW,1,' Вт'):'— Вт');
+}
+function setManualButton(phase,label,pwm=[],temperature=null){
+ const btn=$('manualStart'),stop=['heating','waiting','zero','stopping'].includes(phase);
+ btn.dataset.phase=phase;btn.dataset.action=stop?'stop':'start';
+ const known=phase==='heating'&&Number.isFinite(temperature);
+ const warmth=known?Math.min(1,Math.max(0,temperature/10)):0;
+ btn.dataset.thermal=known?'known':'unknown';btn.dataset.warm=String(warmth>=1);
+ btn.style.setProperty('--warmth',String(warmth));
+ put('manualButtonText',stop?'Выключить подогрев':label);
+ const sub=$('manualButtonSub');sub.hidden=!stop;
+ put('manualButtonSub',stop?label:'');
+ btn.setAttribute('aria-label',stop?'Выключить подогрев — '+label:phase==='idle'?'Включить подогрев на '+manualSelectedMinutes+' мин':label);
  for(let i=0;i<3;i++)$('manualLed'+i).classList.toggle('on',phase==='heating'&&Number(pwm[i])>0);
 }
 function lockManualControls(wheelLocked,knobLocked){
@@ -291,30 +270,34 @@ function lockManualControls(wheelLocked,knobLocked){
  if(knobLocked)manualPointer=null;
 }
 function manualOffline(){
- setManualButton('offline','Нет связи');put('manualApplied','Фактический PWM — нет данных');
+ renderInstrument(null);setManualButton('offline','Нет связи');put('manualApplied','Фактический PWM — нет данных');
  $('manualStart').disabled=true;$('manualPowerApply').disabled=true;
  lockManualControls(false,false);
 }
 function renderManual(s,active){
- const running=!!s.manualActive;
+ renderInstrument(s);const running=!!s.manualActive;
  if(running&&Number.isInteger(s.manualPower)&&(!manualWasActive||(!manualPowerDirty&&manualPointer===null)))manualPowerSelected=manualClamp(s.manualPower,0,100);
  if(!running&&manualWasActive){manualPowerDirty=false;manualPowerError=''}
  manualWasActive=running;
  const disabled=busy||!s.driver||s.otaActive||s.reason==='RESET_LOCK';
  lockManualControls(busy||running,disabled||powerBusy);
- $('manualStart').disabled=disabled||running||powerBusy;
+ $('manualStart').disabled=(running||active)?busy:(disabled||powerBusy);
  if(running){
   manualFeedbackError='';
   const zero=s.manualPower===0;
-  if(active)setManualButton('heating',zero?'Плавное снижение PWM':'Нагрев активен',s.pwm);
-  else if(zero)setManualButton('zero','Таймер · 0% мощности');
-  else setManualButton('waiting','Таймер идёт · ожидание');
+  if(active)setManualButton('heating',zero?'плавное снижение PWM':'нагрев активен',s.pwm,manualButtonTemperature(s));
+  else if(zero)setManualButton('zero','таймер · 0% мощности');
+  else setManualButton('waiting','таймер идёт · ожидание');
   let feedback=active?'PWM '+s.pwm.map(v=>fmt(manualDutyPercent(v),1,'%')).join(' / '):zero?'Мощность задана 0%':s.reason==='NONE'?'Плавный пуск матов…':'Ожидание · '+message(s.reason);
   if(manualPowerError)feedback+=' · '+manualPowerError;
   put('manualFeedback',feedback,manualPowerError?'bad':active?'good':'warn');
+ }else if(active){
+  // If AUTO is physically heating, the same control offers STOP, not START.
+  setManualButton('heating','нагрев активен',s.pwm,manualButtonTemperature(s));
+  put('manualFeedback','','muted');
  }else{
   const blocked=disabled&&!busy;
-  setManualButton(blocked?'blocked':manualFeedbackError?'error':'idle',blocked?'Пуск недоступен':manualFeedbackError?'Пуск не подтверждён · повторить':'Пуск · '+manualReadMinutes()+' мин');
+  setManualButton(blocked?'blocked':manualFeedbackError?'error':'idle',blocked?'Пуск недоступен':manualFeedbackError?'Пуск не подтверждён · повторить':'Включить подогрев');
   if(manualFeedbackError)put('manualFeedback',manualFeedbackError,'bad');
   else if(s.manualStopReason&&s.manualStopReason!=='NONE')put('manualFeedback',s.manualStopReason==='TIMEOUT'?'Таймер завершён':message(s.manualStopReason),'muted');
   else put('manualFeedback','','muted');
@@ -379,6 +362,7 @@ function render(s){
  put('alerts',alerts.join(' · '),blocked?'bad':'warn');
  put('manualTime',s.manualActive?Math.floor(s.manualRemainingSec/60)+':'+String(s.manualRemainingSec%60).padStart(2,'0'):(s.manualStopReason==='TIMEOUT'?'Таймер завершён':s.manualStopReason&&s.manualStopReason!=='NONE'?message(s.manualStopReason):'—'),s.manualActive?'good':'muted');
  renderManual(s,active);
+ if(window.MagadanTimers)window.MagadanTimers.observe(s);
  put('note',s.manualActive?'Авто выключено на время ручного пуска и после таймера.':s.otaActive?'Автоматика временно приостановлена для обновления':s.enabled?'От батареи: пуск ниже 0 °C, до +10 °C, резерв 60%. Внешнее питание: прогрев к заряду до +10 °C.':'Остановка сохраняется после перезапуска. Возобновите вручную.');
  $('emergencyStop').disabled=busy;
  $('toggle').disabled=busy||s.enabled||!s.driver||s.reason==='OTA';
@@ -526,15 +510,21 @@ async function refresh(){
  }finally{polling=false}
 }
 function disableCommands(){for(const id of ['toggle','emergencyStop','systemReset','manualStart','manualPowerApply'])$(id).disabled=true;lockManualControls(true,true);}
-async function setEnabled(on){
+async function setEnabled(on,scope='all'){
  if(busy||!state)return;manualFeedbackError='';manualPowerError='';++commandEpoch;busy=true;disableCommands();
  let failed=false;
- try{await request('heat',{method:'POST',headers:{'X-Magadan-Token':state.token},body:new URLSearchParams({enabled:on?'1':'0'})})}
+ try{await request('heat',{method:'POST',headers:{'X-Magadan-Token':state.token},body:new URLSearchParams({enabled:on?'1':'0',scope})})}
  catch{failed=true}
  finally{busy=false;revision=-1;await refresh();if(failed)warn('Команда не подтверждена. Проверьте состояние подогрева и не полагайтесь на сохранение остановки после перезапуска.')}
 }
 $('manualStart').onclick=async()=>{
- if(busy||powerBusy||!state||state.manualActive)return;
+ if(busy||!state)return;
+ // STOP must remain available during a power adjustment, including at 0%.
+ if(state.manualActive||$('manualStart').dataset.action==='stop'){
+  setManualButton('stopping','останавливаем…');
+  await setEnabled(false,'session');return;
+ }
+ if(powerBusy)return;
  const minutes=manualReadMinutes(),power=manualPowerSelected;
  if(!Number.isInteger(minutes)||minutes<10||minutes>60||!Number.isInteger(power)||power<0||power>100)return;
  manualFeedbackError='';manualPowerError='';++commandEpoch;busy=true;disableCommands();setManualButton('sending','Отправляем пуск…');put('manualFeedback','Отправляем запрос…','muted');let failed='';
@@ -546,7 +536,7 @@ $('manualStart').onclick=async()=>{
   state.token=ack.token||fresh.token;state.manualActive=true;state.manualRemainingSec=ack.remainingSec;state.manualPower=ack.power;state.manualRequestedDuty=ack.requestedDuty;
   manualWasActive=true;manualPowerDirty=false;
   put('manualTime',minutes+':00','good');put('manualApplied','Фактический PWM · ожидаем данные');
-  setManualButton('waiting','Таймер принят · ожидание');put('manualFeedback','Пуск принят · проверяем фактический PWM','warn');
+  setManualButton('waiting','таймер принят · ожидание');put('manualFeedback','Пуск принят · проверяем фактический PWM','warn');
  }catch(e){failed=e.message}
  finally{busy=false;revision=-1;if(failed){manualFeedbackError='Пуск: '+(reasons[failed]||failed);setManualButton('error','Пуск не подтверждён');put('manualFeedback',manualFeedbackError,'bad')}await refresh();}
 };
@@ -586,5 +576,5 @@ $('cancel').onclick=()=>$('confirm').close();
 $('yes').onclick=()=>{$('confirm').close();setEnabled(true)};
 refresh();const pollTimer=setInterval(refresh,2000);
 setInterval(()=>{if(!busy&&state&&Number.isFinite(state.receivedAt)&&Date.now()-state.receivedAt>7000)manualOffline()},1000);
-</script></body></html>)MB";
+</script><script src="/timers.js"></script><script src="/skins.js"></script></body></html>)MB";
 }
