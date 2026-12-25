@@ -3,6 +3,7 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+  # A maintenance commit to this file also refreshes the already-published signed feed.
   push:
     branches: [main]
     paths: ['.github/workflows/ota-phone-feed.yml']
