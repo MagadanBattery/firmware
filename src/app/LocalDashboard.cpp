@@ -13,6 +13,15 @@
 
 namespace Magadan {
 namespace {
+bool parseManualPower(const String& value,unsigned& out){
+    if(value.isEmpty()||value.length()>3)return false;
+    out=0;
+    for(unsigned i=0;i<value.length();++i){
+        if(value[i]<'0'||value[i]>'9')return false;
+        out=out*10u+unsigned(value[i]-'0');
+    }
+    return out<=100;
+}
 String randomKey() {
     char key[17];
     snprintf(key, sizeof(key), "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
@@ -105,6 +114,7 @@ void LocalDashboard::begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOu
     server_.on("/api/diagnostics", HTTP_GET, [this]() { if(authorize()) driveDiagnostics_.send(server_); });
     server_.on("/api/heat", HTTP_POST, [this]() { if (!authorize()) return; command(); });
     server_.on("/api/manual-heat",HTTP_POST,[this](){if(mutationAuthorized())manualCommand();else Log.println("[MANUAL] Request authorization rejected");});
+    server_.on("/api/manual-power",HTTP_POST,[this](){if(mutationAuthorized())manualPowerCommand();});
     server_.on("/api/fault-reset", HTTP_POST, [this]() { if (!authorize()) return; resetFault(); });
     server_.on("/update",HTTP_GET,[this](){if(!authorize())return; server_.sendHeader("Cache-Control","no-store");server_.sendHeader("X-Frame-Options","DENY");server_.send_P(200,"text/html; charset=utf-8",smartOtaPage);});
     server_.on("/api/ota",HTTP_GET,[this](){if(authorize())ota_.state(server_);});
@@ -195,20 +205,46 @@ void LocalDashboard::manualCommand(){
     if(minutes<ManualHeatTimer::minMinutes || minutes>ManualHeatTimer::maxMinutes){
         reject(400,"INVALID_TIMER");return;
     }
+    unsigned power=100;
+    if(server_.hasArg("power")&&!parseManualPower(server_.arg("power"),power)){
+        reject(400,"INVALID_POWER");return;
+    }
     if(!outputs_->ready()){reject(409,"PWM_FAULT");return;}
     if(s_->resetLock){reject(409,"RESET_LOCK");return;}
     if(s_->otaInProgress){reject(409,"OTA");return;}
     if(s_->manualHeat.active(millis())){reject(409,"ALREADY_RUNNING");return;}
     outputs_->allOff();
     s_->driverReady=outputs_->ready();
-    if(!startManualHeat(*s_,millis(),minutes)){
+    if(!startManualHeat(*s_,millis(),minutes,power)){
         s_->manualStopReason="NVS_WRITE_FAILED";
         token_=randomKey();reject(503,"NVS_WRITE_FAILED");return;
     }
-    Log.printf("[MANUAL] Timer started: %u min; awaiting live safety qualification\n",minutes);
+    Log.printf("[MANUAL] Timer started: %u min, %u%% of manual limit; awaiting live safety qualification\n",minutes,power);
     token_=randomKey();
     StaticJsonDocument<256> result;
     result["accepted"]=true;result["remainingSec"]=minutes*60u;result["token"]=token_;
+    result["power"]=s_->manualHeat.powerPct;result["requestedDuty"]=s_->manualHeat.requestedDuty();
+    String json;serializeJson(result,json);server_.send(200,"application/json",json);
+}
+
+void LocalDashboard::manualPowerCommand() {
+    unsigned power=0;
+    if(!parseManualPower(server_.arg("power"),power)){
+        server_.send(400,"application/json","{\"error\":\"INVALID_POWER\"}");return;
+    }
+    if(s_->resetLock||s_->otaInProgress||!outputs_->ready()||
+       !s_->manualHeat.adjust(millis(),power)){
+        server_.send(409,"application/json","{\"error\":\"NO_MANUAL_SESSION\"}");return;
+    }
+    // Change only the RAM setpoint of an already active session. It cannot
+    // restart a stopped timer or alter any safety/profile limits.
+    // Keep the current authenticated token valid for a concurrent STOP.
+    // STOP always invalidates it and cancels the session, so delayed power
+    // writes cannot restart heating or extend the timer.
+    Log.printf("[MANUAL] Power requested: %u%% of manual limit (duty %u)\n",
+               power,s_->manualHeat.requestedDuty());
+    StaticJsonDocument<256> result;result["accepted"]=true;result["token"]=token_;
+    result["power"]=s_->manualHeat.powerPct;result["requestedDuty"]=s_->manualHeat.requestedDuty();
     String json;serializeJson(result,json);server_.send(200,"application/json",json);
 }
 
@@ -301,6 +337,8 @@ void LocalDashboard::sendState() {
     doc["manualStopReason"] = s.manualStopReason;
     doc["manualRemainingSec"] = (s.manualHeat.remainingMs(now)+999u)/1000u;
     doc["manualMaxDuty"] = ManualHeatTimer::maxDuty;
+    doc["manualPower"] = s.manualHeat.powerPct;
+    doc["manualRequestedDuty"] = s.manualHeat.requestedDuty();
     doc["heatMode"] = heatModeName(p.mode);
     doc["cellVoltageFresh"] = b.frameFresh&&isfinite(b.cellMinV)&&isfinite(b.cellMaxV);
     doc["cellMinV"] = b.frameFresh?b.cellMinV:NAN;

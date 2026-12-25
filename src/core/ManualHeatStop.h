@@ -19,13 +19,13 @@ inline bool saveHeatEnabled(bool enabled) {
 }
 // Persist AUTO OFF before entering the RAM-only manual timer. It stays OFF
 // when the timer ends, during OTA, and across any unexpected reset.
-inline bool startManualHeat(SystemSnapshot& s,uint32_t now,unsigned minutes) {
+inline bool startManualHeat(SystemSnapshot& s,uint32_t now,unsigned minutes,unsigned power=100) {
     if(s.otaInProgress || s.resetLock || !s.driverReady ||
-        minutes<ManualHeatTimer::minMinutes || minutes>ManualHeatTimer::maxMinutes ||
+        minutes<ManualHeatTimer::minMinutes || minutes>ManualHeatTimer::maxMinutes || power>100 ||
         s.manualHeat.active(now)) return false;
     s.heatingEnabled=false;
     if(!saveHeatEnabled(false))return false;
-    const bool started=s.manualHeat.start(now,minutes);
+    const bool started=s.manualHeat.start(now,minutes,power);
     if(started)s.manualStopReason="NONE";
     return started;
 }

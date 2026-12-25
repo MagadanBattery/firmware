@@ -35,6 +35,7 @@ private:
     void sendHistory();
     void command();
     void manualCommand();
+    void manualPowerCommand();
     void resetFault();
 };
 }

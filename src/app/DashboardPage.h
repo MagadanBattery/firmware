@@ -61,6 +61,41 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 #weatherHours{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin:8px 0}#weatherHours div{background:#10191e;border-radius:8px;padding:6px 2px;text-align:center}#weatherHours b{display:block;font-size:12px}#weatherHours small{font-size:10px}
 #weatherMatches{display:grid;gap:5px;margin:6px 0}#weatherMatches button{text-align:left;font-size:12px;padding:7px}
 @media(max-width:640px){header .links{width:100%;justify-content:space-between}.weather-chip{padding:4px 7px}.weather-chip #weatherIcon{font-size:19px}.weather-chip b{font-size:15px}.weather-chip small{max-width:72px}}
+/* Touch-first controls: no numeric input field or keyboard zoom. */
+.manual-control-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 6px}
+.manual-control{min-width:0;background:#10191e;border:1px solid var(--line);border-radius:14px;padding:8px 6px;text-align:center}
+.manual-control-label{display:block;color:var(--muted);font-size:12px;line-height:1.2}
+.manual-wheel-wrap{position:relative;width:min(100%,112px);height:114px;margin:7px auto 0}
+.manual-wheel-wrap:before{content:"";position:absolute;inset:38px 0 38px;background:#1f363c;border:1px solid #40646b;border-radius:9px;pointer-events:none}
+.manual-wheel{position:relative;height:114px;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;scrollbar-width:none;user-select:none;-webkit-user-select:none;outline-offset:3px}
+.manual-wheel::-webkit-scrollbar{display:none}.manual-wheel-spacer,.manual-wheel-item{height:38px;display:grid;place-items:center;flex:none}
+.manual-wheel-item{scroll-snap-align:center;font-size:19px;color:#81939c;font-weight:450;line-height:1}
+.manual-wheel-item.selected{color:var(--text);font-size:26px;font-weight:700}
+.manual-wheel[aria-disabled="true"]{overflow:hidden;opacity:.65}.manual-wheel[aria-disabled="true"] .manual-wheel-item.selected{color:var(--text)}
+.manual-knob{position:relative;width:min(100%,140px);aspect-ratio:1;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none;outline-offset:3px;border-radius:50%;cursor:grab}
+.manual-knob:active{cursor:grabbing}.manual-knob[aria-disabled="true"]{cursor:default;opacity:.6}
+.manual-knob svg{width:100%;height:100%;display:block;overflow:visible}.manual-knob-value{position:absolute;inset:0;display:grid;place-content:center;pointer-events:none;line-height:1.1}
+.manual-knob-value strong{font-size:25px;letter-spacing:-.7px}.manual-knob-value small{font-size:10px;margin-top:3px}
+.manual-control small{font-size:11px}.manual-pwm-label{font-size:12px;margin:3px 0 6px;min-height:18px}
+#manualPowerApply{width:100%;margin-top:5px;padding:9px 5px}
+#manualStart{position:relative;display:flex;justify-content:center;align-items:center;gap:8px;min-height:52px;overflow:hidden;font-weight:700;touch-action:manipulation;transition:background .2s,border-color .2s}
+#manualStart:disabled{opacity:1}#manualStart[data-phase="offline"]:disabled,#manualStart[data-phase="blocked"]:disabled{opacity:.55}
+#manualStart[data-phase="sending"],#manualStart[data-phase="waiting"]{background:#3e3423;border-color:#967344;color:#ffe1a3}
+#manualStart[data-phase="heating"]{background:#3b201b;border-color:#f16e46;color:#ffe5cf;animation:heatButtonGlow 2.2s ease-in-out infinite}
+#manualStart[data-phase="error"]{background:#452a2a;border-color:#87443f;color:#ffd2ce}
+#manualStart[data-phase="zero"]{background:#203039;border-color:#40515b;color:#d4e4e9}
+.manual-status-light{width:10px;height:10px;flex:none;border-radius:50%;background:#687b85}
+#manualStart[data-phase="idle"] .manual-status-light{background:#176d52}
+#manualStart[data-phase="waiting"] .manual-status-light,#manualStart[data-phase="sending"] .manual-status-light{background:#f7b755;animation:manualPulse 1.8s ease-in-out infinite}
+#manualStart[data-phase="heating"] .manual-status-light{background:#ff754a;box-shadow:0 0 9px #ff683a}
+#manualStart[data-phase="error"] .manual-status-light{background:#ff8f85}
+.manual-indicators{display:flex;gap:4px;position:absolute;right:9px;bottom:5px}
+.manual-indicators i{background:currentColor;opacity:.19;width:5px;height:5px;border-radius:100%}
+.manual-indicators i.on{background:#ff9b64;opacity:1;box-shadow:0 0 5px #ff7b37;animation:manualPulse 1.8s ease-in-out infinite}
+.manual-indicators i:nth-child(2){animation-delay:.2s}.manual-indicators i:nth-child(3){animation-delay:.4s}
+@keyframes heatButtonGlow{0%,100%{box-shadow:inset 0 0 8px #f26c3530,0 0 4px #f26c3520}50%{box-shadow:inset 0 0 25px #f26c3550,0 0 14px #f26c3540}}
+@keyframes manualPulse{0%,100%{opacity:.65}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){#manualStart,.manual-status-light,.manual-indicators i{animation:none!important}}
 </style></head>
 <body><main>
 <header><div class="brand"><svg width="40" height="32" viewBox="0 0 40 32" fill="none" stroke="#66e3b2" stroke-width="2.6" stroke-linejoin="round"><rect x="2" y="4" width="32" height="24" rx="6"/><path d="M37 12v8M6 22l8-12 5 8 4-6 7 10"/></svg><div>Magadan<span>Battery</span></div><small>2.0</small></div>
@@ -96,10 +131,15 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 </div>
 <div id="alerts" aria-live="polite"></div>
 <div class="divider"><div class="row"><b>Ручной нагрев</b><strong id="manualTime">—</strong></div>
-<div class="row" style="margin-top:8px"><label for="manualMinutes">Таймер, мин</label><input id="manualMinutes" type="number" min="10" max="60" step="1" value="10" style="width:82px;padding:8px;background:#213039;color:inherit;border:1px solid #384b54;border-radius:8px"></div>
-<button type="button" class="primary" id="manualStart" disabled>Пуск по таймеру</button>
+<div class="manual-control-grid">
+  <div class="manual-control"><span class="manual-control-label">Таймер · мин</span><div class="manual-wheel-wrap"><div id="manualMinutes" class="manual-wheel" role="spinbutton" tabindex="0" aria-label="Продолжительность в минутах" aria-valuemin="10" aria-valuemax="60" aria-valuenow="10" aria-valuetext="10 минут"><div class="manual-wheel-spacer" aria-hidden="true"></div></div></div><small>Прокрутите</small></div>
+  <div class="manual-control"><span class="manual-control-label">Мощность ручного пуска</span><div id="manualKnob" class="manual-knob" role="slider" tabindex="0" aria-label="Доля разрешённой мощности ручного нагрева" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><svg viewBox="0 0 150 150" aria-hidden="true"><path d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" fill="none" stroke="#30414b" stroke-width="9" stroke-linecap="round"/><path id="manualPowerArc" d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" pathLength="100" stroke-dasharray="100 100" fill="none" stroke="#ff574e" stroke-width="11" stroke-linecap="round"/><circle id="manualPowerThumb" cx="113.9" cy="113.9" r="4.3" fill="#ffd7cc"/><text x="26" y="130" fill="#a0b2bb" font-size="10">0</text><text x="108" y="130" fill="#a0b2bb" font-size="10">100</text></svg><div class="manual-knob-value"><strong id="manualPowerValue">100%</strong><small>от лимита</small></div></div><small id="manualPowerTarget">Цель PWM 25%</small></div>
+</div>
+<p class="muted manual-pwm-label" id="manualApplied">Фактический PWM —</p>
+<button type="button" class="primary" id="manualPowerApply" hidden disabled>Применить мощность</button>
+<button type="button" class="primary" id="manualStart" data-phase="offline" disabled><span class="manual-status-light" aria-hidden="true"></span><span id="manualButtonText">Нет связи</span><span class="manual-indicators" aria-hidden="true"><i id="manualLed0"></i><i id="manualLed1"></i><i id="manualLed2"></i></span></button>
 <p id="manualFeedback" aria-live="polite" class="muted"></p>
-<p class="muted" style="margin-top:6px">До 25% PWM · без требования зарядки · резерв 60% при разряде. Наблюдайте за нагревом. После таймера — стоп.</p></div>
+<p class="muted" style="margin-top:6px">100% регулятора = максимум 25% PWM. Резерв 60% при разряде. После таймера — стоп.</p></div>
 <button type="button" class="stop" id="emergencyStop" disabled>Аварийная остановка</button>
 <button type="button" class="primary" id="toggle" disabled>Возобновить автоматику</button>
 <button type="button" id="systemReset" disabled>Сброс и перезапуск ESP32</button>
@@ -155,11 +195,134 @@ function cellValue(raw,correction,scale=1){
 function clock(ms){const sec=Math.floor(ms/1000);return [Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(n=>(''+n).padStart(2,'0')).join(':')}
 const labels=['Ячейка 1','Ячейка 2','Ячейка 3','Ячейка 4','Левый','Правый','Нижний','Блок ESP32','BMS','Воздух'];
 const reasons={FAULT_LATCHED:"Авария сохранена · сброс после устранения",RECOVERY_CONFIRM:"Восстановление данных",FAULT_STORAGE:"Ошибка памяти защит",BOARD_FAULT:'Датчик электроники отсутствовал (архив)',BOARD_OK:'Датчик электроники восстановлен',ZONE_RESTORED:'Зона восстановлена',NONE:'Блокировка снята',DISABLED:'Режим выключен',OTA:'Обновление программы',RESET_LOCK:'Выполняется перезапуск',BMS_OFFLINE:'Нет связи с BMS',BMS_STALE:'Данные BMS устарели',BMS_PROFILE:'Проверьте настройки BMS',CELL_LIMITS:'Проверьте температурные защиты батареи',MOS_LIMITS_UNVERIFIED:'Проверьте пороги защиты ключей BMS',MOS_HOT:'Перегрев ключей BMS',COLD_DISCHARGE:'Ниже −20 °C требуется подтверждённое питание без разряда',MANUAL_TEMPERATURE:'Достигнут предел температуры ручного режима',MANUAL_LOW_VOLTAGE:'Низкое или неподтверждённое напряжение ячеек',CELL_COUNT:'Проверьте состав батареи',BMS_TEMP_INVALID:'Нет достоверных показаний всех датчиков',TEMP_OFFSET_UNVERIFIED:'Поправка температуры не подтверждена',PROBE_ROM_UNVERIFIED:'Датчик не найден',PROBE_STALE:'Нет свежих измерений',PROBE_TEMP_INVALID:'Ошибка датчика',SOURCE_UNKNOWN:'Нет данных о питании',SOURCE_ABSENT:'Ожидание внешнего питания',DISCHARGE_MOS_OFF:'BMS запретила разряд',ENV_STALE:'Нет данных о климате',OVER_TEMPERATURE:'Перегрев ячейки',PWM_FAULT:'Сбой управления матами',BMS_DATA:'Неверные данные BMS',POWER_FAULT:'Напряжение вне безопасного диапазона или нет данных INA',SOC_LIMIT:'Резерв заряда: 60% · ручной нагрев завершён',CONFIRMING:'Проверка питания',NO_ZONES:'Нет доступных матов',MAT_HOT:'Перегрев мата',BOOT:'Контроллер запущен',BLE_ON:'BLE подключён',BLE_OFF:'Связь BLE потеряна',DATA_ON:'Данные BMS получены',DATA_OFF:'Данные BMS недоступны',ARM:'Автоматический режим',DISARM:'Подогрев приостановлен',PRESENT:'Питание подтверждено',ABSENT:'Питание не подтверждено',UNKNOWN:'Питание неизвестно',FAULT:'Ошибка питания',RESERVE:'Переход на батарею',COLD:'Запрос на подогрев',WARM:'Запрос на подогрев снят',START:'Начат нагрев',STOP:'Нагрев остановлен'};
-Object.assign(reasons,{CELL_VOLTAGE_UNKNOWN:'Ожидание свежих напряжений ячеек',SOC_UNKNOWN:'Ожидание достоверного SOC',INVALID_TIMER:'Выберите от 10 до 60 минут',ALREADY_RUNNING:'Таймер уже идёт',NVS_WRITE_FAILED:'Не удалось сохранить остановку автоматики',OPERATOR_STOP:'Остановлено вручную',SOC_LIMIT:'Резерв заряда 60%',MANUAL_LOW_VOLTAGE:'Низкое напряжение ячейки'});
+Object.assign(reasons,{INVALID_POWER:'Выберите от 0 до 100%',NO_MANUAL_SESSION:'Таймер уже завершён или остановлен',CELL_VOLTAGE_UNKNOWN:'Ожидание свежих напряжений ячеек',SOC_UNKNOWN:'Ожидание достоверного SOC',INVALID_TIMER:'Выберите от 10 до 60 минут',ALREADY_RUNNING:'Таймер уже идёт',NVS_WRITE_FAILED:'Не удалось сохранить остановку автоматики',OPERATOR_STOP:'Остановлено вручную',SOC_LIMIT:'Резерв заряда 60%',MANUAL_LOW_VOLTAGE:'Низкое напряжение ячейки'});
 const message=k=>reasons[k]||'Проверьте систему';
 for(let i=0;i<4;i++)$('cells').insertAdjacentHTML('beforeend','<div class="cell"><small>'+labels[i]+'</small><b id="c'+i+'">—</b></div>');
 for(let i=0;i<3;i++)$('zones').insertAdjacentHTML('beforeend','<div class="zone"><div class="row"><b>Обогрев '+(i+1)+' <small>· '+labels[4+i].toLowerCase()+'</small></b></div>'+(i===1?'<div class="row muted" style="margin-bottom:7px"><span>Зона BMS · силовые ключи</span><span id="mos">—</span></div>':'')+'<div class="row muted"><span id="z'+i+'">—</span><span id="p'+i+'">—</span></div><div class="track"><div id="bar'+i+'" style="width:0"></div></div></div>');
 let state=null,historyData={samples:[],events:[]},weekly={week:0,rev:-1,samples:[]},revision=-1,busy=false,polling=false,manualFeedbackError='';
+// Manual controls: local draft choices are independent of device acknowledgement.
+const MANUAL_ROW=38;
+let manualSelectedMinutes=10,manualPowerSelected=100,manualPowerDirty=false,manualWasActive=false,manualPointer=null,manualPowerError='',commandEpoch=0,powerBusy=false;
+function manualClamp(value,min,max){return Number.isFinite(value)?Math.min(max,Math.max(min,Math.round(value))):min}
+function manualMinutesFromScroll(top){return 10+manualClamp(top/MANUAL_ROW,0,50)}
+function manualDialPercent(dx,dy){
+ const deg=Math.atan2(dx,-dy)*180/Math.PI;
+ return manualClamp((deg+135)*100/270,0,100);
+}
+const manualWheel=$('manualMinutes'),manualKnob=$('manualKnob');
+const manualRows=[];
+for(let n=10;n<=60;n++){
+ const row=document.createElement('div');row.className='manual-wheel-item';row.textContent=String(n);row.dataset.minutes=String(n);row.setAttribute('aria-hidden','true');
+ manualWheel.append(row);manualRows.push(row);
+}
+const lastSpacer=document.createElement('div');lastSpacer.className='manual-wheel-spacer';lastSpacer.setAttribute('aria-hidden','true');manualWheel.append(lastSpacer);
+function manualIdleLabel(){
+ if($('manualStart').dataset.phase==='idle')put('manualButtonText','Пуск · '+manualSelectedMinutes+' мин');
+}
+function manualReadMinutes(){
+ const n=manualMinutesFromScroll(manualWheel.scrollTop);
+ if(manualSelectedMinutes!==n||!manualRows[n-10].classList.contains('selected')){
+  manualSelectedMinutes=n;manualRows.forEach((row,i)=>row.classList.toggle('selected',i===n-10));
+  manualWheel.setAttribute('aria-valuenow',String(n));manualWheel.setAttribute('aria-valuetext',n+' мин');manualIdleLabel();
+ }
+ return n;
+}
+function manualSetMinutes(n){
+ n=manualClamp(n,10,60);manualWheel.scrollTop=(n-10)*MANUAL_ROW;manualReadMinutes();
+}
+manualWheel.addEventListener('scroll',manualReadMinutes,{passive:true});
+manualWheel.addEventListener('click',e=>{
+ if(manualWheel.getAttribute('aria-disabled')==='true')return;
+ const row=e.target.closest('.manual-wheel-item');if(row)manualSetMinutes(Number(row.dataset.minutes));
+});
+manualWheel.addEventListener('keydown',e=>{
+ if(manualWheel.getAttribute('aria-disabled')==='true')return;
+ const n=manualReadMinutes();
+ const next={ArrowDown:n+1,ArrowRight:n+1,ArrowUp:n-1,ArrowLeft:n-1,PageDown:n+5,PageUp:n-5,Home:10,End:60}[e.key];
+ if(next!==undefined){e.preventDefault();manualSetMinutes(next)}
+});
+function manualDrawPower(){
+ const p=manualPowerSelected,deg=(-135+270*p/100)*Math.PI/180;
+ const cap=state&&Number.isInteger(state.manualMaxDuty)&&state.manualMaxDuty>0&&state.manualMaxDuty<=64?state.manualMaxDuty:64;
+ const duty=Math.round(cap*p/100);
+ put('manualPowerValue',p+'%');put('manualPowerTarget','Цель PWM '+fmt(duty*100/256,1,'%'));
+ manualKnob.setAttribute('aria-valuenow',String(p));manualKnob.setAttribute('aria-valuetext',p+'% от лимита ручного режима');
+ const arc=$('manualPowerArc'),thumb=$('manualPowerThumb');
+ arc.setAttribute('stroke-dasharray',p+' 100');arc.setAttribute('stroke-width',String(2+9*p/100));
+ arc.setAttribute('stroke','rgb(255,'+Math.round(140-65*p/100)+','+Math.round(125-65*p/100)+')');
+ arc.style.visibility=p?'visible':'hidden';
+ thumb.setAttribute('cx',String(75+55*Math.sin(deg)));thumb.setAttribute('cy',String(75-55*Math.cos(deg)));
+ const apply=$('manualPowerApply'),running=!!(state&&state.manualActive);
+ apply.hidden=!running;
+ const changed=running&&Number.isInteger(state.manualPower)&&p!==state.manualPower;
+ apply.disabled=busy||powerBusy||!changed||!state.driver||state.otaActive;
+ if(running)put('manualPowerApply',powerBusy?'Отправляем…':changed?'Применить '+p+'%':'Мощность задана');
+}
+function manualSetPower(p,user=false){
+ manualPowerSelected=manualClamp(p,0,100);
+ if(user){manualPowerError='';manualPowerDirty=!!(state&&state.manualActive&&manualPowerSelected!==state.manualPower);}
+ manualDrawPower();
+}
+function manualPointerValue(e){
+ const r=manualKnob.getBoundingClientRect();
+ return manualDialPercent(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2);
+}
+manualKnob.addEventListener('pointerdown',e=>{
+ if(manualKnob.getAttribute('aria-disabled')==='true'||(e.pointerType==='mouse'&&e.button!==0))return;
+ const r=manualKnob.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2;
+ if(Math.hypot(dx,dy)<r.width*.19)return;
+ e.preventDefault();manualPointer=e.pointerId;manualKnob.setPointerCapture(e.pointerId);manualSetPower(manualPointerValue(e),true);
+});
+manualKnob.addEventListener('pointermove',e=>{if(manualPointer===e.pointerId)manualSetPower(manualPointerValue(e),true)});
+for(const type of ['pointerup','pointercancel','lostpointercapture'])manualKnob.addEventListener(type,e=>{if(manualPointer===e.pointerId)manualPointer=null});
+manualKnob.addEventListener('keydown',e=>{
+ if(manualKnob.getAttribute('aria-disabled')==='true')return;
+ const p=manualPowerSelected,next={ArrowRight:p+1,ArrowUp:p+1,ArrowLeft:p-1,ArrowDown:p-1,PageUp:p+10,PageDown:p-10,Home:0,End:100}[e.key];
+ if(next!==undefined){e.preventDefault();manualSetPower(next,true)}
+});
+function setManualButton(phase,label,pwm=[]){
+ const btn=$('manualStart');btn.dataset.phase=phase;put('manualButtonText',label);
+ for(let i=0;i<3;i++)$('manualLed'+i).classList.toggle('on',phase==='heating'&&Number(pwm[i])>0);
+}
+function lockManualControls(wheelLocked,knobLocked){
+ manualWheel.setAttribute('aria-disabled',String(wheelLocked));manualWheel.tabIndex=wheelLocked?-1:0;
+ manualKnob.setAttribute('aria-disabled',String(knobLocked));manualKnob.tabIndex=knobLocked?-1:0;
+ if(knobLocked)manualPointer=null;
+}
+function manualOffline(){
+ setManualButton('offline','Нет связи');put('manualApplied','Фактический PWM — нет данных');
+ $('manualStart').disabled=true;$('manualPowerApply').disabled=true;
+ lockManualControls(false,false);
+}
+function renderManual(s,active){
+ const running=!!s.manualActive;
+ if(running&&Number.isInteger(s.manualPower)&&(!manualWasActive||(!manualPowerDirty&&manualPointer===null)))manualPowerSelected=manualClamp(s.manualPower,0,100);
+ if(!running&&manualWasActive){manualPowerDirty=false;manualPowerError=''}
+ manualWasActive=running;
+ const disabled=busy||!s.driver||s.otaActive||s.reason==='RESET_LOCK';
+ lockManualControls(busy||running,disabled||powerBusy);
+ $('manualStart').disabled=disabled||running||powerBusy;
+ if(running){
+  manualFeedbackError='';
+  const zero=s.manualPower===0;
+  if(active)setManualButton('heating',zero?'Плавное снижение PWM':'Нагрев активен',s.pwm);
+  else if(zero)setManualButton('zero','Таймер · 0% мощности');
+  else setManualButton('waiting','Таймер идёт · ожидание');
+  let feedback=active?'PWM '+s.pwm.map(v=>fmt(v*100/256,1,'%')).join(' / '):zero?'Мощность задана 0%':s.reason==='NONE'?'Плавный пуск матов…':'Ожидание · '+message(s.reason);
+  if(manualPowerError)feedback+=' · '+manualPowerError;
+  put('manualFeedback',feedback,manualPowerError?'bad':active?'good':'warn');
+ }else{
+  const blocked=disabled&&!busy;
+  setManualButton(blocked?'blocked':manualFeedbackError?'error':'idle',blocked?'Пуск недоступен':manualFeedbackError?'Пуск не подтверждён · повторить':'Пуск · '+manualReadMinutes()+' мин');
+  if(manualFeedbackError)put('manualFeedback',manualFeedbackError,'bad');
+  else if(s.manualStopReason&&s.manualStopReason!=='NONE')put('manualFeedback',s.manualStopReason==='TIMEOUT'?'Таймер завершён':message(s.manualStopReason),'muted');
+  else put('manualFeedback','','muted');
+ }
+ put('manualApplied','Фактический PWM '+s.pwm.map(v=>fmt(v*100/256,1,'%')).join(' / '));
+ manualDrawPower();
+}
+manualReadMinutes();manualDrawPower();
+
 function render(s){
  if(window.MagadanWeather)window.MagadanWeather.observe(s);
  const t=s.t;
@@ -214,12 +377,7 @@ function render(s){
  if(s.faultLatched&&s.faultReason)alerts.push(message(s.faultReason));
  put('alerts',alerts.join(' · '),blocked?'bad':'warn');
  put('manualTime',s.manualActive?Math.floor(s.manualRemainingSec/60)+':'+String(s.manualRemainingSec%60).padStart(2,'0'):(s.manualStopReason==='TIMEOUT'?'Таймер завершён':s.manualStopReason&&s.manualStopReason!=='NONE'?message(s.manualStopReason):'—'),s.manualActive?'good':'muted');
- $('manualMinutes').disabled=busy||s.manualActive;
- $('manualStart').disabled=busy||s.manualActive||!s.driver||s.otaActive||s.reason==='RESET_LOCK';
- if(s.manualActive){manualFeedbackError='';put('manualFeedback',active?'Нагрев включён · PWM '+s.pwm.map(v=>Math.round(v*100/255)+'%').join(' / '):s.reason==='NONE'?'Плавный пуск матов…':'Таймер идёт · '+message(s.reason),active?'good':'warn');}
- else if(manualFeedbackError)put('manualFeedback',manualFeedbackError,'bad');
- else if(s.manualStopReason&&s.manualStopReason!=='NONE')put('manualFeedback',s.manualStopReason==='TIMEOUT'?'Таймер завершён':message(s.manualStopReason),'muted');
- else put('manualFeedback','','muted');
+ renderManual(s,active);
  put('note',s.manualActive?'Авто выключено на время ручного пуска и после таймера.':s.otaActive?'Автоматика временно приостановлена для обновления':s.enabled?'От батареи: пуск ниже 0 °C, до +10 °C, резерв 60%. Внешнее питание: прогрев к заряду до +10 °C.':'Остановка сохраняется после перезапуска. Возобновите вручную.');
  $('emergencyStop').disabled=busy;
  $('toggle').disabled=busy||s.enabled||!s.driver||s.reason==='OTA';
@@ -344,9 +502,9 @@ async function request(path,options={}){
 }
 function warn(text){$('offline').hidden=false;put('offline',text,'bad')}
 async function refresh(){
- if(polling||busy)return;polling=true;
+ if(polling||busy)return;polling=true;const epoch=commandEpoch;
  try{
-  const s=await request('state');if(busy)return;
+  const s=await request('state');if(busy||epoch!==commandEpoch)return;
   state=s;state.receivedAt=Date.now();render(s);capture(s);$('offline').hidden=true;
   if(!s.weekClock)try{await request('clock',{method:'POST',headers:{'X-Magadan-Token':s.token},body:new URLSearchParams({epoch:String(Math.floor(Date.now()/1000))})})}catch{}
   if(s.rev!==revision||s.boot!==historyData.boot){
@@ -359,42 +517,63 @@ async function refresh(){
   }
   await monitorRefresh();
  }catch(e){
+  if(busy||epoch!==commandEpoch)return;
   if(!$("monitorPanel").hidden)put("monitorStatus","Нет связи","warn");
-  state=null;revision=-1;disableCommands();$('confirm').close();
+  state=null;revision=-1;disableCommands();manualOffline();$('confirm').close();
   warn('Нет новых данных контроллера ('+(e.message||'ошибка ответа')+'). Проверьте Wi-Fi; старые значения не являются текущими.');
   put('ble','BLE · нет данных','led muted');put('bms','BMS · нет данных','led muted');
  }finally{polling=false}
 }
-function disableCommands(){for(const id of ['toggle','emergencyStop','systemReset','manualStart','manualMinutes'])$(id).disabled=true;}
+function disableCommands(){for(const id of ['toggle','emergencyStop','systemReset','manualStart','manualPowerApply'])$(id).disabled=true;lockManualControls(true,true);}
 async function setEnabled(on){
- if(busy||!state)return;manualFeedbackError='';busy=true;disableCommands();
+ if(busy||!state)return;manualFeedbackError='';manualPowerError='';++commandEpoch;busy=true;disableCommands();
  let failed=false;
  try{await request('heat',{method:'POST',headers:{'X-Magadan-Token':state.token},body:new URLSearchParams({enabled:on?'1':'0'})})}
  catch{failed=true}
  finally{busy=false;revision=-1;await refresh();if(failed)warn('Команда не подтверждена. Проверьте состояние подогрева и не полагайтесь на сохранение остановки после перезапуска.')}
 }
 $('manualStart').onclick=async()=>{
- if(busy||!state||state.manualActive)return;
- const minutes=Number($('manualMinutes').value);
- if(!Number.isInteger(minutes)||minutes<10||minutes>60){put('manualFeedback',message('INVALID_TIMER'),'warn');return}
- // Selecting duration and pressing the explicit Start button is the action.
- // Native confirmation dialogs can be blocked by captive-portal WebViews.
- manualFeedbackError='';busy=true;disableCommands();put('manualFeedback','Отправляем запрос…','muted');let failed='';
+ if(busy||powerBusy||!state||state.manualActive)return;
+ const minutes=manualReadMinutes(),power=manualPowerSelected;
+ if(!Number.isInteger(minutes)||minutes<10||minutes>60||!Number.isInteger(power)||power<0||power>100)return;
+ manualFeedbackError='';manualPowerError='';++commandEpoch;busy=true;disableCommands();setManualButton('sending','Отправляем пуск…');put('manualFeedback','Отправляем запрос…','muted');let failed='';
  try{
   const fresh=await request('state');state=fresh;
   if(fresh.manualActive)throw Error('ALREADY_RUNNING');
-  const ack=await request('manual-heat',{method:'POST',headers:{'X-Magadan-Token':fresh.token},body:new URLSearchParams({minutes:String(minutes)})});
-  if(!ack||!ack.accepted)throw Error('ACK_MISSING');
-  state.token=ack.token||fresh.token;state.manualActive=true;state.manualRemainingSec=ack.remainingSec;
-  put('manualTime',minutes+':00','good');put('manualFeedback','Пуск принят · проверяем фактический PWM','good');
+  const ack=await request('manual-heat',{method:'POST',headers:{'X-Magadan-Token':fresh.token},body:new URLSearchParams({minutes:String(minutes),power:String(power)})});
+  if(!ack||!ack.accepted||ack.power!==power)throw Error('ACK_MISSING');
+  state.token=ack.token||fresh.token;state.manualActive=true;state.manualRemainingSec=ack.remainingSec;state.manualPower=ack.power;state.manualRequestedDuty=ack.requestedDuty;
+  manualWasActive=true;manualPowerDirty=false;
+  put('manualTime',minutes+':00','good');put('manualApplied','Фактический PWM · ожидаем данные');
+  setManualButton('waiting','Таймер принят · ожидание');put('manualFeedback','Пуск принят · проверяем фактический PWM','warn');
  }catch(e){failed=e.message}
- finally{busy=false;revision=-1;if(failed)manualFeedbackError='Пуск: '+(reasons[failed]||failed);await refresh();if(manualFeedbackError)put('manualFeedback',manualFeedbackError,'bad')}
+ finally{busy=false;revision=-1;if(failed){manualFeedbackError='Пуск: '+(reasons[failed]||failed);setManualButton('error','Пуск не подтверждён');put('manualFeedback',manualFeedbackError,'bad')}await refresh();}
+};
+$('manualPowerApply').onclick=async()=>{
+ if(busy||powerBusy||!state||!state.manualActive||manualPowerSelected===state.manualPower)return;
+ const power=manualPowerSelected;
+ if(!Number.isInteger(power)||power<0||power>100)return;
+ manualPowerError='';const epoch=++commandEpoch;powerBusy=true;
+ // A power adjustment must not disable the emergency-stop button.
+ lockManualControls(true,true);manualDrawPower();put('manualPowerApply','Отправляем…');
+ try{
+  const fresh=await request('state');
+  if(busy||epoch!==commandEpoch)return;
+  state=fresh;state.receivedAt=Date.now();
+  if(!fresh.manualActive)throw Error('NO_MANUAL_SESSION');
+  const ack=await request('manual-power',{method:'POST',headers:{'X-Magadan-Token':fresh.token},body:new URLSearchParams({power:String(power)})});
+  if(busy||epoch!==commandEpoch)return;
+  if(!ack||!ack.accepted||ack.power!==power)throw Error('ACK_MISSING');
+  state.token=ack.token||fresh.token;state.manualPower=ack.power;state.manualRequestedDuty=ack.requestedDuty;manualPowerDirty=false;
+  put('manualPowerApply','Мощность принята');
+ }catch(e){if(!busy&&epoch===commandEpoch){manualPowerError='Мощность: '+(reasons[e.message]||'нет подтверждения');put('manualFeedback',manualPowerError,'bad')}}
+ finally{powerBusy=false;if(!busy&&epoch===commandEpoch){revision=-1;await refresh();}}
 };
 $('emergencyStop').onclick=()=>setEnabled(false);
 $('toggle').onclick=()=>{if(state&&!state.enabled)$('confirm').showModal()};
 $('systemReset').onclick=async()=>{
  if(busy||!state||!window.confirm('Перезапустить контроллер? Подогрев будет отключён на время запуска. Ручная остановка сохранится.'))return;
- busy=true;disableCommands();let failed=false;
+ ++commandEpoch;busy=true;disableCommands();let failed=false;
  try{await request('fault-reset',{method:'POST',headers:{'X-Magadan-Token':state.token}})}
  catch{failed=true}
  finally{
@@ -405,5 +584,6 @@ $('systemReset').onclick=async()=>{
 $('cancel').onclick=()=>$('confirm').close();
 $('yes').onclick=()=>{$('confirm').close();setEnabled(true)};
 refresh();const pollTimer=setInterval(refresh,2000);
+setInterval(()=>{if(!busy&&state&&Number.isFinite(state.receivedAt)&&Date.now()-state.receivedAt>7000)manualOffline()},1000);
 </script></body></html>)MB";
 }

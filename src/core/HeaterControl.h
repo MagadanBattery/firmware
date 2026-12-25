@@ -20,6 +20,7 @@ public:
                     unsigned((25.0f-maxC)*51.0f);
                 if(limit>ManualHeatTimer::maxDuty)limit=ManualHeatTimer::maxDuty;
             }
+            if(p.manualMode&&limit>s.manualHeat.requestedDuty())limit=s.manualHeat.requestedDuty();
             for(unsigned z=0;z<3;++z){
                 if(p.zone[z]!=HeatBlock::None)duty[z]=0;
                 else if(duty[z]>limit)duty[z]=limit;
@@ -72,7 +73,7 @@ public:
         const float core = p.controlMinimumC +
             (p.mode==HeatMode::ChargePreheat ? 0.0f : comp.guardC);
         const float fraction = (10.0f - core) / 60.0f;
-        unsigned requested = p.manualMode ? ManualHeatTimer::maxDuty :
+        unsigned requested = p.manualMode ? s.manualHeat.requestedDuty() :
             (!isfinite(core) || fraction <= 0.0f ? 0u :
             (fraction >= 1.0f ? 255u : unsigned(fraction * 255.0f + 0.5f)));
         // A very small duty near +10 C can stall charge preheat indefinitely.
@@ -88,19 +89,26 @@ public:
         const unsigned hottestLimit = t <= 20 ? 255u : unsigned((25 - t) * 51.0f);
         const unsigned target = requested < hottestLimit ? requested : hottestLimit;
 
-        // All power reductions remain immediate.
+        // Safety-induced reductions are immediate. Only an ordinary manual
+        // regulator adjustment may step down gradually, inside the unchanged
+        // hottest-cell and manual power ceilings. AUTO is unchanged.
+        const unsigned safeLimit=p.manualMode && hottestLimit>ManualHeatTimer::maxDuty?
+            ManualHeatTimer::maxDuty:hottestLimit;
         for (unsigned z = 0; z < 3; ++z) {
 
             if (p.zone[z] != HeatBlock::None) {
                 duty[z] = 0;
                 last_[z] = now;
             }
-            else if (duty[z] > target) {
+            else if (p.manualMode && duty[z]>safeLimit) {
+                duty[z]=safeLimit;
+            }
+            else if (!p.manualMode && duty[z] > target) {
                 duty[z] = target;
             }
         }
 
-        // Separate increases between the three zones.
+        // Separate ordinary manual increases and decreases between zones.
         if (now - lastStep_ < 350)
             return;
 
@@ -110,15 +118,19 @@ public:
                 (nextZone_ + i) % 3;
 
             if (p.zone[z] != HeatBlock::None ||
-                duty[z] >= target ||
+                duty[z] == target || (!p.manualMode && duty[z]>target) ||
                 now - last_[z] < 1000) {
                 continue;
             }
 
-            const unsigned next = duty[z] + 8;
-
-            duty[z] =
-                next < target ? next : target;
+            if(duty[z]<target){
+                const unsigned next=duty[z]+8u;
+                duty[z]=next<target?next:target;
+            }else{
+                // Faster than the up-ramp; no delay for a protective stop.
+                const unsigned next=duty[z]>16u?duty[z]-16u:0u;
+                duty[z]=next>target?next:target;
+            }
 
             last_[z] = now;
             lastStep_ = now;
