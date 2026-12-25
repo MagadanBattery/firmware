@@ -54,10 +54,16 @@ function context(reject=false) {
  assert.equal(run('manualDialPercent(-1,1)'),0);
  assert.equal(run('manualDialPercent(0,-1)'),50);
  assert.equal(run('manualDialPercent(1,1)'),100);
- run('manualSetMinutes(60);manualSetPower(50,true);renderManual(state,false)');
+ assert.equal(get('manualPowerValue').textContent,'25%');
+ assert.equal(get('manualKnob').getAttribute('aria-valuemax'),'25');
+ run('manualSetPower(100,true)');
+ assert.equal(get('manualPowerValue').textContent,'25%');
+ assert.equal(get('manualPowerArc').attrs['stroke-dasharray'],'25 100');
+ run('manualSetMinutes(60);manualSetPower(12.5,true);renderManual(state,false)');
  assert.equal(get('manualMinutes').getAttribute('aria-valuenow'),'60');
- assert.equal(get('manualPowerValue').textContent,'50%');
- assert.match(get('manualPowerTarget').textContent,/12.5%/);
+ assert.equal(get('manualPowerValue').textContent,'12.5%');
+ assert.match(get('manualPowerTarget').textContent,/25%/);
+ assert.equal(get('manualPowerArc').attrs['stroke-dasharray'],'12.5 100');
  assert.equal(get('manualButtonText').textContent,'Пуск · 60 мин');
  await get('manualStart').onclick();
  assert.deepEqual(requests.map(r=>r.route),['state','manual-heat']);
@@ -87,5 +93,5 @@ function context(reject=false) {
  assert.equal(rejected.get('manualStart').dataset.phase,'error');
  assert(rejected.writes.some(v=>v.value==='Пуск: Ошибка памяти'));
  assert(!source.includes('id="manualMinutes" type="number"'));
- console.log('Manual UI: bounded time wheel, rotary power, actual-PWM indicators, start/adjust/rejection/offline PASS');
+ console.log('Manual UI: bounded time wheel, absolute rotary PWM, actual-PWM indicators, start/adjust/rejection/offline PASS');
 })().catch(e=>{console.error(e);process.exit(1)});

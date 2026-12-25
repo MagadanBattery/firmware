@@ -133,13 +133,13 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 <div class="divider"><div class="row"><b>Ручной нагрев</b><strong id="manualTime">—</strong></div>
 <div class="manual-control-grid">
   <div class="manual-control"><span class="manual-control-label">Таймер · мин</span><div class="manual-wheel-wrap"><div id="manualMinutes" class="manual-wheel" role="spinbutton" tabindex="0" aria-label="Продолжительность в минутах" aria-valuemin="10" aria-valuemax="60" aria-valuenow="10" aria-valuetext="10 минут"><div class="manual-wheel-spacer" aria-hidden="true"></div></div></div><small>Прокрутите</small></div>
-  <div class="manual-control"><span class="manual-control-label">Мощность ручного пуска</span><div id="manualKnob" class="manual-knob" role="slider" tabindex="0" aria-label="Доля разрешённой мощности ручного нагрева" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><svg viewBox="0 0 150 150" aria-hidden="true"><path d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" fill="none" stroke="#30414b" stroke-width="9" stroke-linecap="round"/><path id="manualPowerArc" d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" pathLength="100" stroke-dasharray="100 100" fill="none" stroke="#ff574e" stroke-width="11" stroke-linecap="round"/><circle id="manualPowerThumb" cx="113.9" cy="113.9" r="4.3" fill="#ffd7cc"/><text x="26" y="130" fill="#a0b2bb" font-size="10">0</text><text x="108" y="130" fill="#a0b2bb" font-size="10">100</text></svg><div class="manual-knob-value"><strong id="manualPowerValue">100%</strong><small>от лимита</small></div></div><small id="manualPowerTarget">Цель PWM 25%</small></div>
+  <div class="manual-control"><span class="manual-control-label">PWM ручного пуска</span><div id="manualKnob" class="manual-knob" role="slider" tabindex="0" aria-label="Заданный PWM ручного нагрева, реальные проценты" aria-valuemin="0" aria-valuemax="25" aria-valuenow="25"><svg viewBox="0 0 150 150" aria-hidden="true"><path d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" fill="none" stroke="#30414b" stroke-width="9" stroke-linecap="round"/><path id="manualLimitArc" d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" pathLength="100" stroke-dasharray="25 100" fill="none" stroke="#674540" stroke-width="9" stroke-linecap="round"/><path id="manualPowerArc" d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" pathLength="100" stroke-dasharray="25 100" fill="none" stroke="#ff574e" stroke-width="4.25" stroke-linecap="round"/><circle id="manualPowerThumb" cx="24.2" cy="54.0" r="4.3" fill="#ffd7cc"/><text x="26" y="130" fill="#a0b2bb" font-size="10">0</text><text x="108" y="130" fill="#a0b2bb" font-size="10">100</text></svg><div class="manual-knob-value"><strong id="manualPowerValue">25%</strong><small>задано PWM</small></div></div><small id="manualPowerTarget">Доступно до 25% PWM</small></div>
 </div>
 <p class="muted manual-pwm-label" id="manualApplied">Фактический PWM —</p>
 <button type="button" class="primary" id="manualPowerApply" hidden disabled>Применить мощность</button>
 <button type="button" class="primary" id="manualStart" data-phase="offline" disabled><span class="manual-status-light" aria-hidden="true"></span><span id="manualButtonText">Нет связи</span><span class="manual-indicators" aria-hidden="true"><i id="manualLed0"></i><i id="manualLed1"></i><i id="manualLed2"></i></span></button>
 <p id="manualFeedback" aria-live="polite" class="muted"></p>
-<p class="muted" style="margin-top:6px">100% регулятора = максимум 25% PWM. Резерв 60% при разряде. После таймера — стоп.</p></div>
+<p class="muted" style="margin-top:6px">Резерв 60% при разряде. После таймера — стоп.</p></div>
 <button type="button" class="stop" id="emergencyStop" disabled>Аварийная остановка</button>
 <button type="button" class="primary" id="toggle" disabled>Возобновить автоматику</button>
 <button type="button" id="systemReset" disabled>Сброс и перезапуск ESP32</button>
@@ -241,25 +241,32 @@ manualWheel.addEventListener('keydown',e=>{
  const next={ArrowDown:n+1,ArrowRight:n+1,ArrowUp:n-1,ArrowLeft:n-1,PageDown:n+5,PageUp:n-5,Home:10,End:60}[e.key];
  if(next!==undefined){e.preventDefault();manualSetMinutes(next)}
 });
+// The API retains its bounded 0–100 request fraction for compatibility.
+ // Every visible dial value and angle is instead an absolute hardware duty.
+function manualCap(){return state&&Number.isInteger(state.manualMaxDuty)&&state.manualMaxDuty>0&&state.manualMaxDuty<=64?state.manualMaxDuty:64}
+function manualDutyPercent(duty){return duty===255?100:duty*100/256}
+function manualSelectedDuty(){return Math.round(manualCap()*manualPowerSelected/100)}
+function manualPercentLabel(p){return String(Math.round(p*10)/10)+'%'}
 function manualDrawPower(){
- const p=manualPowerSelected,deg=(-135+270*p/100)*Math.PI/180;
- const cap=state&&Number.isInteger(state.manualMaxDuty)&&state.manualMaxDuty>0&&state.manualMaxDuty<=64?state.manualMaxDuty:64;
- const duty=Math.round(cap*p/100);
- put('manualPowerValue',p+'%');put('manualPowerTarget','Цель PWM '+fmt(duty*100/256,1,'%'));
- manualKnob.setAttribute('aria-valuenow',String(p));manualKnob.setAttribute('aria-valuetext',p+'% от лимита ручного режима');
+ const cap=manualCap(),p=manualDutyPercent(manualSelectedDuty()),max=manualDutyPercent(cap),deg=(-135+270*p/100)*Math.PI/180;
+ put('manualPowerValue',manualPercentLabel(p));put('manualPowerTarget','Доступно до '+manualPercentLabel(max)+' PWM');
+ manualKnob.setAttribute('aria-valuemax',String(max));manualKnob.setAttribute('aria-valuenow',String(p));manualKnob.setAttribute('aria-valuetext',manualPercentLabel(p)+' фактической шкалы PWM');
  const arc=$('manualPowerArc'),thumb=$('manualPowerThumb');
+ $('manualLimitArc').setAttribute('stroke-dasharray',max+' 100');
  arc.setAttribute('stroke-dasharray',p+' 100');arc.setAttribute('stroke-width',String(2+9*p/100));
  arc.setAttribute('stroke','rgb(255,'+Math.round(140-65*p/100)+','+Math.round(125-65*p/100)+')');
  arc.style.visibility=p?'visible':'hidden';
  thumb.setAttribute('cx',String(75+55*Math.sin(deg)));thumb.setAttribute('cy',String(75-55*Math.cos(deg)));
  const apply=$('manualPowerApply'),running=!!(state&&state.manualActive);
  apply.hidden=!running;
- const changed=running&&Number.isInteger(state.manualPower)&&p!==state.manualPower;
+ const changed=running&&Number.isInteger(state.manualPower)&&manualPowerSelected!==state.manualPower;
  apply.disabled=busy||powerBusy||!changed||!state.driver||state.otaActive;
- if(running)put('manualPowerApply',powerBusy?'Отправляем…':changed?'Применить '+p+'%':'Мощность задана');
+ if(running)put('manualPowerApply',powerBusy?'Отправляем…':changed?'Применить '+manualPercentLabel(p):'Мощность задана');
 }
 function manualSetPower(p,user=false){
- manualPowerSelected=manualClamp(p,0,100);
+ const cap=manualCap();
+ const duty=manualClamp(p*256/100,0,cap);
+ manualPowerSelected=manualClamp(duty*100/cap,0,100);
  if(user){manualPowerError='';manualPowerDirty=!!(state&&state.manualActive&&manualPowerSelected!==state.manualPower);}
  manualDrawPower();
 }
@@ -277,7 +284,7 @@ manualKnob.addEventListener('pointermove',e=>{if(manualPointer===e.pointerId)man
 for(const type of ['pointerup','pointercancel','lostpointercapture'])manualKnob.addEventListener(type,e=>{if(manualPointer===e.pointerId)manualPointer=null});
 manualKnob.addEventListener('keydown',e=>{
  if(manualKnob.getAttribute('aria-disabled')==='true')return;
- const p=manualPowerSelected,next={ArrowRight:p+1,ArrowUp:p+1,ArrowLeft:p-1,ArrowDown:p-1,PageUp:p+10,PageDown:p-10,Home:0,End:100}[e.key];
+ const p=manualDutyPercent(manualSelectedDuty()),next={ArrowRight:p+1,ArrowUp:p+1,ArrowLeft:p-1,ArrowDown:p-1,PageUp:p+10,PageDown:p-10,Home:0,End:100}[e.key];
  if(next!==undefined){e.preventDefault();manualSetPower(next,true)}
 });
 function setManualButton(phase,label,pwm=[]){
@@ -308,7 +315,7 @@ function renderManual(s,active){
   if(active)setManualButton('heating',zero?'Плавное снижение PWM':'Нагрев активен',s.pwm);
   else if(zero)setManualButton('zero','Таймер · 0% мощности');
   else setManualButton('waiting','Таймер идёт · ожидание');
-  let feedback=active?'PWM '+s.pwm.map(v=>fmt(v*100/256,1,'%')).join(' / '):zero?'Мощность задана 0%':s.reason==='NONE'?'Плавный пуск матов…':'Ожидание · '+message(s.reason);
+  let feedback=active?'PWM '+s.pwm.map(v=>fmt(manualDutyPercent(v),1,'%')).join(' / '):zero?'Мощность задана 0%':s.reason==='NONE'?'Плавный пуск матов…':'Ожидание · '+message(s.reason);
   if(manualPowerError)feedback+=' · '+manualPowerError;
   put('manualFeedback',feedback,manualPowerError?'bad':active?'good':'warn');
  }else{
@@ -318,7 +325,7 @@ function renderManual(s,active){
   else if(s.manualStopReason&&s.manualStopReason!=='NONE')put('manualFeedback',s.manualStopReason==='TIMEOUT'?'Таймер завершён':message(s.manualStopReason),'muted');
   else put('manualFeedback','','muted');
  }
- put('manualApplied','Фактический PWM '+s.pwm.map(v=>fmt(v*100/256,1,'%')).join(' / '));
+ put('manualApplied','Фактический PWM '+s.pwm.map(v=>fmt(manualDutyPercent(v),1,'%')).join(' / '));
  manualDrawPower();
 }
 manualReadMinutes();manualDrawPower();
