@@ -230,7 +230,7 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
         // LF105 discharge limit is -20 C, also when AUTO runs off battery.
         if(rawMin < -20.0f&&!externalNoDischarge)
             return stop(HeatBlock::ColdDischarge,true);
-        if(p.manualMode&&rawMax+comp.guardC>=25.0f)
+        if(p.manualMode&&rawMax+comp.guardC>=15.0f)
             return stop(HeatBlock::ManualTemperature,true);
     }
 
