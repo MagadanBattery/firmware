@@ -6,6 +6,7 @@
 #include "WeeklyHistory.h"
 #include "SmartOTA.h"
 #include "DriveDiagnostics.h"
+#include "../core/WeatherIntelligence.h"
 
 namespace Magadan {
 class LocalDashboard {
@@ -26,8 +27,10 @@ private:
     WeeklyHistory weekly_;
     SmartOTA ota_;
     DriveDiagnostics driveDiagnostics_;
+    WeatherIntelligence weather_;
     bool mutationAuthorized();
     void sendState();
+    void weatherReport();
     void sendSettings();
     void sendHistory();
     void command();

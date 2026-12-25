@@ -53,10 +53,28 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 @media(max-width:640px){header{padding:10px 0 5px;gap:5px}.links{gap:7px;font-size:11px}.brand{font-size:19px}.mb-tabs{margin-top:5px;margin-bottom:8px}.mb-tabs button{padding:7px 3px;font-size:13px}#chartsPanel,#monitorPanel{padding:9px}#unifiedChart{height:280px}.series-tile{font-size:11px;min-height:34px;padding:4px;gap:5px}#chartChecks{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.monitor-grid{grid-template-columns:minmax(0,1fr);gap:8px}.transfer-bar{display:flex;justify-content:center;gap:8px}.transfer-bar button{flex:1;font-size:20px;padding:7px}.monitor-console,.chat-stream{height:230px}}
 .monitor-pane textarea.monitor-console{font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;color:#9be7bf;min-height:180px;height:350px;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}
 @media(max-width:640px){.monitor-pane textarea.monitor-console{height:230px}.transfer-bar button:first-child::after{content:"  Логи в GPT";font-size:12px;vertical-align:middle}.transfer-bar button:last-child::after{content:"  Команда";font-size:12px;vertical-align:middle}}
+/* Compact outdoor-weather chip. Inner battery sensors remain separate. */
+.weather-chip{display:flex;align-items:center;gap:7px;padding:5px 9px;border-radius:11px;background:#17242c;text-align:left;white-space:nowrap;line-height:1.1;margin-left:auto}
+.weather-chip #weatherIcon{font-size:23px}.weather-chip b{display:block;font-size:17px;font-weight:650}.weather-chip small{font-size:10px;display:block;margin-top:3px;max-width:90px;overflow:hidden;text-overflow:ellipsis}
+#weatherPanel{margin:5px 0 12px;padding:14px}#weatherPanel .weather-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 14px;margin:12px 0}
+#weatherPanel input{min-width:0;width:100%;padding:8px;background:#213039;color:inherit;border:1px solid #384b54;border-radius:8px;font:inherit}
+#weatherHours{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin:8px 0}#weatherHours div{background:#10191e;border-radius:8px;padding:6px 2px;text-align:center}#weatherHours b{display:block;font-size:12px}#weatherHours small{font-size:10px}
+#weatherMatches{display:grid;gap:5px;margin:6px 0}#weatherMatches button{text-align:left;font-size:12px;padding:7px}
+@media(max-width:640px){header .links{width:100%;justify-content:space-between}.weather-chip{padding:4px 7px}.weather-chip #weatherIcon{font-size:19px}.weather-chip b{font-size:15px}.weather-chip small{max-width:72px}}
 </style></head>
 <body><main>
 <header><div class="brand"><svg width="40" height="32" viewBox="0 0 40 32" fill="none" stroke="#66e3b2" stroke-width="2.6" stroke-linejoin="round"><rect x="2" y="4" width="32" height="24" rx="6"/><path d="M37 12v8M6 22l8-12 5 8 4-6 7 10"/></svg><div>Magadan<span>Battery</span></div><small>2.0</small></div>
+<button type="button" class="weather-chip" id="weatherToggle" aria-expanded="false" aria-controls="weatherPanel" aria-label="Погода"><span id="weatherIcon">🌡️</span><span><b id="weatherTemp">— °C</b><small id="weatherPlace">Магадан</small></span></button>
 <div class="links"><span id="ble" class="led muted">BLE</span><span id="bms" class="led muted">BMS</span><span class="muted" id="sync">Подключение…</span></div></header>
+<section id="weatherPanel" hidden aria-label="Погода и анализ охлаждения">
+<div class="between"><div><h2>Погода</h2><small id="weatherCityLabel">Магадан, Россия</small></div><button id="weatherRefresh" type="button">Обновить</button></div>
+<div class="weather-grid"><div><small>На улице</small><p id="weatherDetails">—</p></div><div><small>Минимум · 6 ч</small><p id="weatherForecast">—</p></div></div>
+<div id="weatherHours"></div>
+<small id="weatherUpdated">—</small><p class="muted" id="weatherStatus"></p>
+<div class="divider"><h2>Риск охлаждения</h2><p id="weatherRisk" class="warn" aria-live="polite">—</p><small>Прогноз и датчики ячеек. Рекомендация, не команда подогрева.</small></div>
+<details class="divider"><summary>Изменить город</summary><div class="row"><input id="weatherSearch" type="search" maxlength="100" placeholder="Название города" aria-label="Название города"><button id="weatherFind" type="button">Найти</button></div><small id="weatherSearchStatus"></small><div id="weatherMatches"></div><button id="weatherResetCity" type="button">Магадан</button></details>
+<p class="muted"><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">Open-Meteo</a> · данные через интернет телефона; город сохраняется в браузере.</p>
+</section>
 <div id="offline" role="alert" hidden></div><div id="coldChargeAlert" role="alert" hidden></div>
 <nav class="mb-tabs" aria-label="Разделы"><button type="button" id="overviewTab" aria-selected="true">Обзор</button><button type="button" id="chartsTab" aria-selected="false">Графики</button><button type="button" id="monitorTab" aria-selected="false">Монитор</button></nav><div id="overviewPanel"><div class="summary">
 <div class="charge"><div class="ring" id="ring"><div><strong id="soc">—</strong><small>Заряд</small></div></div></div>
@@ -121,6 +139,7 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 </div>
 </div></section>
 </main><dialog id="confirm"><h2>Возобновить автоматику?</h2><p>Контроллер возобновит автоматический подогрев при подтверждённом внешнем напряжении и исправной системе.</p><div class="between"><button id="cancel">Отмена</button><button class="primary" id="yes">Разрешить</button></div></dialog>
+<script src="/weather.js"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -142,6 +161,7 @@ for(let i=0;i<4;i++)$('cells').insertAdjacentHTML('beforeend','<div class="cell"
 for(let i=0;i<3;i++)$('zones').insertAdjacentHTML('beforeend','<div class="zone"><div class="row"><b>Обогрев '+(i+1)+' <small>· '+labels[4+i].toLowerCase()+'</small></b></div>'+(i===1?'<div class="row muted" style="margin-bottom:7px"><span>Зона BMS · силовые ключи</span><span id="mos">—</span></div>':'')+'<div class="row muted"><span id="z'+i+'">—</span><span id="p'+i+'">—</span></div><div class="track"><div id="bar'+i+'" style="width:0"></div></div></div>');
 let state=null,historyData={samples:[],events:[]},weekly={week:0,rev:-1,samples:[]},revision=-1,busy=false,polling=false,manualFeedbackError='';
 function render(s){
+ if(window.MagadanWeather)window.MagadanWeather.observe(s);
  const t=s.t;
  put('ble',s.ble?'BLE подключён':'Нет BLE','led '+(s.ble?'good':'warn'));
  put('bms',s.fresh?'BMS на связи':'Нет данных BMS','led '+(s.fresh?'good':'warn'));

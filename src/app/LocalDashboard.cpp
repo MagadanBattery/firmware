@@ -2,6 +2,7 @@
 #include "DualLogger.h"
 #include "../drivers/BMSLegacy/BMSManager.h"
 #include "DashboardPage.h"
+#include "WeatherPage.h"
 #include "SmartOTAPage.h"
 #include "SmartOTAVersion.h"
 #include "../core/SourceMonitor.h"
@@ -70,6 +71,12 @@ void LocalDashboard::begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOu
         server_.sendHeader("X-Frame-Options", "DENY");
         server_.send_P(200, "text/html; charset=utf-8", dashboardPage);
     });
+    server_.on("/weather.js",HTTP_GET,[this](){
+        if(!authorize())return;
+        server_.sendHeader("Cache-Control","no-store");
+        server_.send_P(200,"application/javascript; charset=utf-8",weatherScript);
+    });
+    server_.on("/api/weather-report",HTTP_POST,[this](){if(mutationAuthorized())weatherReport();});
     server_.on("/api/state", HTTP_GET, [this]() { if (!authorize()) return; sendState(); });
     server_.on("/api/bms-settings", HTTP_GET, [this]() { if (!authorize()) return; sendSettings(); });
     server_.on("/api/history", HTTP_GET, [this]() { if (!authorize()) return; sendHistory(); });
@@ -205,13 +212,39 @@ void LocalDashboard::manualCommand(){
     String json;serializeJson(result,json);server_.send(200,"application/json",json);
 }
 
+void LocalDashboard::weatherReport() {
+    // Diagnostic input only. Same-origin authenticated dashboard; never a heat command.
+    auto getFloat=[&](const char* name,float& out){
+        const String v=server_.arg(name);
+        if(v.isEmpty()||v.length()>16)return false;
+        char* end=nullptr;out=strtof(v.c_str(),&end);
+        return end!=v.c_str()&&!*end&&isfinite(out);
+    };
+    auto getUint=[&](const char* name,uint32_t& out){
+        const String v=server_.arg(name);
+        if(v.isEmpty()||v.length()>10)return false;
+        uint64_t n=0;
+        for(unsigned i=0;i<v.length();++i){
+            if(v[i]<'0'||v[i]>'9')return false;
+            n=n*10u+unsigned(v[i]-'0');
+        }
+        if(n>UINT32_MAX)return false;
+        out=uint32_t(n);return true;
+    };
+    WeatherReport r;
+    if(!getFloat("outdoor",r.outdoorC)||!getFloat("minimum",r.next6hMinC)||
+       !getUint("age",r.ageSec)||!getUint("tag",r.tag)||
+       !weather_.accept(r,millis())){server_.send(400);return;}
+    server_.send(204);
+}
+
 void LocalDashboard::sendState() {
     const auto& s = *s_;
     const auto& p = *permit_;
     const auto& b = s.battery;
     // The local WebServer dispatches on the main loop, not concurrently.
     // Reuse storage to avoid increasing the ESP32 loop task stack on each poll.
-    static StaticJsonDocument<4096> doc;
+    static StaticJsonDocument<4608> doc;
     doc.clear();
     const uint32_t now=millis();
     const auto display=displayTemperatures(s,now);
@@ -224,6 +257,8 @@ void LocalDashboard::sendState() {
     doc["tempMode"]=displayModeName(display.mode);
     const auto comp=temperatureCompensation(s,now);
     doc["build"]=MB_OTA_BUILD;
+    doc["weatherTag"]=weather_.tag(now);
+    doc["weatherRisk"]=weather_.risk(s,now,p.reserve);
     doc["compInhibit"]=comp.inhibitHeat;
     doc["inaDiff"]=s.ina.fresh ? fabsf(s.ina.volts[0]-s.ina.volts[1]) : NAN;
     doc["tempInvalidMask"]=s.temperatures.absentMask;
@@ -374,6 +409,7 @@ void LocalDashboard::update() {
     const uint32_t now = millis();
     uint8_t duty[3];
     for(unsigned i=0;i<3;++i) duty[i]=outputs_->applied(i);
+    weather_.tick(now);
     driveDiagnostics_.record(*s_, *permit_, duty, now);
     history_.record(*s_, *permit_, mask, duty, now);
     storage_.update(history_.data, now);
