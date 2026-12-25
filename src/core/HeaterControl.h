@@ -60,20 +60,31 @@ public:
         if (!rampActive_) {
 
             rampActive_ = true;
-            lastStep_ = now;
+            lastStep_ = p.manualMode ? now-350u : now;
             nextZone_ = 0;
 
             for (unsigned z = 0; z < 3; ++z)
-                last_[z] = now;
+                last_[z] = p.manualMode ? now-1000u : now;
         }
 
         // AUTO: -50 C -> 255, +10 C -> 0. MANUAL is a timed prototype
         // test capped at 25% duty; it still obeys the hottest-cell cutback.
-        const float core = p.controlMinimumC + comp.guardC;
+        const float core = p.controlMinimumC +
+            (p.mode==HeatMode::ChargePreheat ? 0.0f : comp.guardC);
         const float fraction = (10.0f - core) / 60.0f;
-        const unsigned requested = p.manualMode ? ManualHeatTimer::maxDuty :
+        unsigned requested = p.manualMode ? ManualHeatTimer::maxDuty :
             (!isfinite(core) || fraction <= 0.0f ? 0u :
             (fraction >= 1.0f ? 255u : unsigned(fraction * 255.0f + 0.5f)));
+        // A very small duty near +10 C can stall charge preheat indefinitely.
+        // Use the existing low-power test duty as a minimum until the actual
+        // BMS warm threshold is reached; retain hottest-cell cutback below.
+        if(p.mode==HeatMode::ChargePreheat&&requested<ManualHeatTimer::maxDuty)
+            requested=ManualHeatTimer::maxDuty;
+        // New frost mode may run from the battery. Also keep power low when
+        // the positive offset guard suggests warmer cells than reported.
+        if((p.onBattery||(p.mode==HeatMode::ChargePreheat&&comp.guardC>0.0f))&&
+            requested>ManualHeatTimer::maxDuty)
+            requested=ManualHeatTimer::maxDuty;
         const unsigned hottestLimit = t <= 20 ? 255u : unsigned((25 - t) * 51.0f);
         const unsigned target = requested < hottestLimit ? requested : hottestLimit;
 

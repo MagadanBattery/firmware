@@ -10,7 +10,8 @@ void SafetySupervisor::restoreCriticalLatch(HeatBlock reason) {
     criticalLatched_ = reason == HeatBlock::OverTemperature ||
                        reason == HeatBlock::MatHot || reason == HeatBlock::MosHot;
     latchedReason_ = criticalLatched_ ? reason : HeatBlock::None;
-    demand_ = reserve_ = sourcePermitLatched_ = false;
+    frostDemand_=chargeDemand_=reserve_=false;
+    lastMode_=HeatMode::Off;
 }
 
 void SafetySupervisor::requestCriticalReset() { resetRequested_ = true; }
@@ -18,6 +19,14 @@ void SafetySupervisor::requestCriticalReset() { resetRequested_ = true; }
 HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     HeatPermit p;
     p.manualMode=s.manualHeat.active(now);
+    p.mode=p.manualMode?HeatMode::Manual:!s.heatingEnabled?HeatMode::Off:
+        s.externalSource==SourceState::Present?HeatMode::ChargePreheat:
+        s.externalSource==SourceState::Absent?HeatMode::Frost:HeatMode::WaitingSource;
+    if(p.mode!=lastMode_){
+        // No heat demand or stale PWM hold is inherited from another mode.
+        frostDemand_=chargeDemand_=false;priorAllowed_=false;
+        lastMode_=p.mode;requireRecovery();
+    }
     if(evalSeen_ && now-lastEval_>750u) {
         requireRecovery();
         // A loop gap cannot prove sustained overtemperature from a prior sample.
@@ -137,27 +146,47 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     p.controlMinimumC=filtered_[0];
     for (float cell : filtered_) p.controlMinimumC=fminf(p.controlMinimumC,cell);
     const float control=p.controlMinimumC+comp.guardC;
-    // Simple AUTO hysteresis: frost starts heating, +10 C ends it.
-    if (control<0.0f) demand_=true;
-    if (control>=10.0f) demand_=false;
-    p.preheatDemand=demand_;
+    // Two independent AUTO modes. Do not carry charge-preheat demand into
+    // battery-only frost protection when the external source disappears.
+    if(p.mode==HeatMode::Frost){
+        chargeDemand_=false;
+        if(control<0.0f)frostDemand_=true;
+        if(control>=10.0f)frostDemand_=false;
+        p.preheatDemand=frostDemand_;
+    } else if(p.mode==HeatMode::ChargePreheat){
+        frostDemand_=false;
+        // The installed BMS retains +7/+10 C settings. Below +7, or when
+        // the charge MOS is off below +10, request preheat without needing
+        // actual charging current. The conservative temperature guard stays.
+        // The physical BMS permits charge based on its own reported sensors,
+        // not our estimate. Use the filtered reported minimum for this target.
+        // The positive guard remains on actual hottest-cell power cutback.
+        const float chargeControl=p.controlMinimumC;
+        if(chargeControl<7.0f||(!b.chargeMosOn&&chargeControl<10.0f))chargeDemand_=true;
+        if(chargeControl>=10.0f||rawMin>=10.0f)chargeDemand_=false;
+        p.preheatDemand=chargeDemand_;
+    } else {frostDemand_=chargeDemand_=false;}
 
     // Source recognition is independent of these electrical/thermal checks.
-    // Retain original hardware envelope and BMS cell protection. Neither SOC
-    // nor instantaneous current is used as a heater or source gate.
+    // The hardware protection profile is read-only and actual temperature,
+    // voltage, MOS state and driver safety still apply to every mode.
     if (!mosValid) return stop(HeatBlock::MosLimits,true);
     if (mosTripped_) return stop(HeatBlock::MosHot,true);
     if (!b.dischargeMosOn) return stop(HeatBlock::DischargeMosOff,true);
     if (!b.baseProfileVerified) return stop(HeatBlock::BmsProfile,true);
     if (!b.cellLimitsApproved) return stop(HeatBlock::CellLimits,true);
-    // Retain the prior BMS cell-voltage validation when the fields are available.
-    // The verified BMS profile and its hardware protections remain mandatory.
-    if (b.cellVoltageLimitsValid &&
-        (!isfinite(b.cellMinV) || !isfinite(b.cellMaxV) ||
-         !isfinite(b.cellUvpV) || !isfinite(b.cellOvpV) ||
-         b.cellUvpV>=b.cellOvpV || b.cellMinV<=b.cellUvpV ||
-         b.cellMaxV>=b.cellOvpV))
-        return stop(HeatBlock::CellLimits,true);
+    const bool liveCellV=isfinite(b.cellMinV)&&isfinite(b.cellMaxV)&&
+        b.cellMinV>0.0f&&b.cellMaxV>=b.cellMinV;
+    if(b.cellVoltageLimitsValid){
+        if(!isfinite(b.cellUvpV)||!isfinite(b.cellOvpV)||b.cellUvpV>=b.cellOvpV)
+            return stop(HeatBlock::CellLimits,true);
+        // Missing raw voltage is a recoverable wait, not a real low-voltage
+        // cutoff. In a timed session this must not silently cancel the timer.
+        if(!liveCellV)return stop(HeatBlock::CellVoltageUnknown,true);
+        if(b.cellMinV<=b.cellUvpV)
+            return stop(p.manualMode?HeatBlock::ManualLowVoltage:HeatBlock::CellLimits,true);
+        if(b.cellMaxV>=b.cellOvpV)return stop(HeatBlock::CellLimits,true);
+    }
     const auto& ina=s.ina;
     if (!ina.fresh || now-ina.sampledMs>1250 ||
         !(ina.volts[0]>=11.0f && ina.volts[0]<=14.8f &&
@@ -166,35 +195,43 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
           b.packVoltage>=10.0f && b.packVoltage<=14.6f))
         return stop(HeatBlock::PowerFault,true);
 
-    if (!s.heatingEnabled && !p.manualMode) return stop(HeatBlock::Disabled,true);
-    if (s.externalSource==SourceState::Fault) return stop(HeatBlock::PowerFault,true);
-    if (p.manualMode) {
-        // Timed MANUAL does not require charging, a present source, or
-        // AUTO demand. Actual battery and temperature safety remains live.
-        p.onBattery=s.externalSource!=SourceState::Present ||
-            !isfinite(b.currentA) || b.currentA<0.0f;
-        // Reserve conservatively chosen for this starter-battery prototype.
-        // SOC is not a substitute for individual cell voltage checks.
-        if(p.onBattery && (!isfinite(b.soc) || b.soc<=60.0f || b.soc>100.0f)){
-            p.reserve=true;
-            return stop(HeatBlock::SocLimit,true);
+    // PRESENT is debounced on source loss. Do not spend the battery reserve
+    // based on a remembered PRESENT when both live bus readings have fallen.
+    const bool externalNoDischarge=s.externalSource==SourceState::Present&&
+        ina.volts[0]>=13.60f&&ina.volts[1]>=13.60f&&
+        isfinite(b.currentA)&&b.currentA>=0.0f;
+    const bool socKnown=isfinite(b.soc)&&b.soc>=0.0f&&b.soc<=100.0f;
+    // Once the battery reaches the reserve, do not restart on a rounding
+    // fluctuation. Clear only when external power is confirmed without net
+    // discharge and SOC has genuinely recovered above the floor.
+    if(externalNoDischarge&&socKnown&&b.soc>60.0f)reserve_=false;
+    if(!externalNoDischarge&&socKnown&&b.soc<=60.0f)reserve_=true;
+    p.onBattery=p.mode!=HeatMode::Off&&!externalNoDischarge;
+    p.reserve=p.onBattery&&(reserve_||(socKnown&&b.soc<=60.0f));
+
+    if(p.mode==HeatMode::Off)return stop(HeatBlock::Disabled,true);
+    if(s.externalSource==SourceState::Fault)return stop(HeatBlock::PowerFault,true);
+    if(!p.manualMode&&p.mode==HeatMode::WaitingSource)
+        return stop(s.externalSource==SourceState::Confirming?HeatBlock::Confirming:HeatBlock::SourceUnknown,true);
+
+    const bool requested=p.manualMode||p.preheatDemand;
+    if(requested){
+        // MANUAL ignores AUTO demand and charging/charge-MOS status.
+        // Any actual net discharge (including uncertain source) is limited
+        // to the 60% reserve and requires fresh, measured cell voltages.
+        if(p.onBattery&&!socKnown)return stop(HeatBlock::SocUnknown,true);
+        if(p.onBattery&&reserve_)return stop(HeatBlock::SocLimit,true);
+        if(p.onBattery||p.manualMode){
+            if(!liveCellV)return stop(HeatBlock::CellVoltageUnknown,true);
+            const float floor=b.cellVoltageLimitsValid?fmaxf(3.0f,b.cellUvpV+0.10f):3.0f;
+            if(b.cellMinV<=floor)return stop(HeatBlock::ManualLowVoltage,true);
+            if(b.cellMaxV>3.65f)return stop(HeatBlock::CellLimits,true);
         }
-        if (!b.cellVoltageLimitsValid || !isfinite(b.cellMinV) ||
-            b.cellMinV <= fmaxf(3.0f,b.cellUvpV+0.10f))
-            return stop(HeatBlock::ManualLowVoltage,true);
-        // LF105 is rated for discharge only down to -20 C. At colder
-        // readings require confirmed external supply and no observed net
-        // discharge; the PWM lease is refreshed only by fresh measurements.
-        if (rawMin < -20.0f &&
-            (s.externalSource!=SourceState::Present ||
-             !isfinite(b.currentA) || b.currentA<0.0f))
+        // LF105 discharge limit is -20 C, also when AUTO runs off battery.
+        if(rawMin < -20.0f&&!externalNoDischarge)
             return stop(HeatBlock::ColdDischarge,true);
-        if (rawMax+comp.guardC>=25.0f)
+        if(p.manualMode&&rawMax+comp.guardC>=25.0f)
             return stop(HeatBlock::ManualTemperature,true);
-    } else {
-        if (s.externalSource==SourceState::Unknown) return stop(HeatBlock::SourceUnknown,true);
-        if (s.externalSource==SourceState::Confirming) return stop(HeatBlock::Confirming,true);
-        if (s.externalSource!=SourceState::Present) return stop(HeatBlock::SourceAbsent,true);
     }
 
     // Recover automatically after a short healthy-data interval. No sticky
@@ -205,11 +242,21 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
         recoveryPending_=recoveryClock_=false;
     }
     p.reason=HeatBlock::None;
-    p.allowed=p.manualMode || demand_;
+    p.allowed=requested;
     priorAllowed_=p.allowed;
     return p;
 }
 
+const char* heatModeName(HeatMode mode){
+    switch(mode){
+        case HeatMode::Off:return "OFF";
+        case HeatMode::WaitingSource:return "WAIT_SOURCE";
+        case HeatMode::Frost:return "FROST";
+        case HeatMode::ChargePreheat:return "CHARGE_PREHEAT";
+        case HeatMode::Manual:return "MANUAL";
+    }
+    return "UNKNOWN";
+}
 const char* heatBlockName(HeatBlock b) {
     switch (b) {
         case HeatBlock::None: return "NONE"; case HeatBlock::Disabled: return "DISABLED";
@@ -232,6 +279,8 @@ const char* heatBlockName(HeatBlock b) {
         case HeatBlock::TempOffsetUnverified: return "TEMP_OFFSET_UNVERIFIED";
         case HeatBlock::ManualTemperature: return "MANUAL_TEMPERATURE";
         case HeatBlock::ManualLowVoltage: return "MANUAL_LOW_VOLTAGE";
+        case HeatBlock::CellVoltageUnknown: return "CELL_VOLTAGE_UNKNOWN";
+        case HeatBlock::SocUnknown: return "SOC_UNKNOWN";
     }
     return "UNKNOWN";
 }

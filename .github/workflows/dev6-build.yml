@@ -24,6 +24,7 @@ jobs:
           /tmp/test_cold_ina
           g++ -std=c++17 -Wall -Wextra -Werror tools/test_cold_charge.cpp -o /tmp/test_cold_charge
           /tmp/test_cold_charge
+          node tools/test_manual_ui.js
       - name: Compile
         run: python -m platformio run -e esp32s3_n16r8
       - name: Verify artifact and hash

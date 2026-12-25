@@ -1,2 +1,2 @@
 #pragma once
-#define MB_OTA_BUILD 10
+#define MB_OTA_BUILD 11

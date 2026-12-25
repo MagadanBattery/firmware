@@ -80,11 +80,12 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 <div class="divider"><div class="row"><b>Ручной нагрев</b><strong id="manualTime">—</strong></div>
 <div class="row" style="margin-top:8px"><label for="manualMinutes">Таймер, мин</label><input id="manualMinutes" type="number" min="10" max="60" step="1" value="10" style="width:82px;padding:8px;background:#213039;color:inherit;border:1px solid #384b54;border-radius:8px"></div>
 <button type="button" class="primary" id="manualStart" disabled>Пуск по таймеру</button>
-<p class="muted" style="margin-top:6px">Тест до 25% PWM · резерв 60% при разряде · только под наблюдением. После таймера — стоп.</p></div>
+<p id="manualFeedback" aria-live="polite" class="muted"></p>
+<p class="muted" style="margin-top:6px">До 25% PWM · без требования зарядки · резерв 60% при разряде. Наблюдайте за нагревом. После таймера — стоп.</p></div>
 <button type="button" class="stop" id="emergencyStop" disabled>Аварийная остановка</button>
 <button type="button" class="primary" id="toggle" disabled>Возобновить автоматику</button>
 <button type="button" id="systemReset" disabled>Сброс и перезапуск ESP32</button>
-<p class="muted" id="note">Авто · Пуск ниже 0 °C · Остановка при +10 °C</p></section>
+<p class="muted" id="note">От батареи: мороз, резерв 60%. От внешнего питания: прогрев до +10 °C.</p></section>
 <section><div class="between"><h2>Климат</h2><span class="muted">Внутри корпуса</span></div>
 <div class="list"><div class="row"><span class="muted">Воздух</span><span id="air">—</span></div><div class="row"><span class="muted">Влажность</span><span id="rh">—</span></div>
 <div class="row"><span class="muted">Кристалл ESP32</span><span id="chipTemp">—</span></div><div class="row"><span class="muted">Первое измерение кристалла</span><span id="chipFirst">—</span></div><div class="row"><span class="muted">Точка росы</span><span id="dew">—</span></div><div class="row"><span class="muted">Риск конденсации</span><span id="risk">—</span></div>
@@ -135,10 +136,11 @@ function cellValue(raw,correction,scale=1){
 function clock(ms){const sec=Math.floor(ms/1000);return [Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(n=>(''+n).padStart(2,'0')).join(':')}
 const labels=['Ячейка 1','Ячейка 2','Ячейка 3','Ячейка 4','Левый','Правый','Нижний','Блок ESP32','BMS','Воздух'];
 const reasons={FAULT_LATCHED:"Авария сохранена · сброс после устранения",RECOVERY_CONFIRM:"Восстановление данных",FAULT_STORAGE:"Ошибка памяти защит",BOARD_FAULT:'Датчик электроники отсутствовал (архив)',BOARD_OK:'Датчик электроники восстановлен',ZONE_RESTORED:'Зона восстановлена',NONE:'Блокировка снята',DISABLED:'Режим выключен',OTA:'Обновление программы',RESET_LOCK:'Выполняется перезапуск',BMS_OFFLINE:'Нет связи с BMS',BMS_STALE:'Данные BMS устарели',BMS_PROFILE:'Проверьте настройки BMS',CELL_LIMITS:'Проверьте температурные защиты батареи',MOS_LIMITS_UNVERIFIED:'Проверьте пороги защиты ключей BMS',MOS_HOT:'Перегрев ключей BMS',COLD_DISCHARGE:'Ниже −20 °C требуется подтверждённое питание без разряда',MANUAL_TEMPERATURE:'Достигнут предел температуры ручного режима',MANUAL_LOW_VOLTAGE:'Низкое или неподтверждённое напряжение ячеек',CELL_COUNT:'Проверьте состав батареи',BMS_TEMP_INVALID:'Нет достоверных показаний всех датчиков',TEMP_OFFSET_UNVERIFIED:'Поправка температуры не подтверждена',PROBE_ROM_UNVERIFIED:'Датчик не найден',PROBE_STALE:'Нет свежих измерений',PROBE_TEMP_INVALID:'Ошибка датчика',SOURCE_UNKNOWN:'Нет данных о питании',SOURCE_ABSENT:'Ожидание внешнего питания',DISCHARGE_MOS_OFF:'BMS запретила разряд',ENV_STALE:'Нет данных о климате',OVER_TEMPERATURE:'Перегрев ячейки',PWM_FAULT:'Сбой управления матами',BMS_DATA:'Неверные данные BMS',POWER_FAULT:'Напряжение вне безопасного диапазона или нет данных INA',SOC_LIMIT:'Резерв заряда: 60% · ручной нагрев завершён',CONFIRMING:'Проверка питания',NO_ZONES:'Нет доступных матов',MAT_HOT:'Перегрев мата',BOOT:'Контроллер запущен',BLE_ON:'BLE подключён',BLE_OFF:'Связь BLE потеряна',DATA_ON:'Данные BMS получены',DATA_OFF:'Данные BMS недоступны',ARM:'Автоматический режим',DISARM:'Подогрев приостановлен',PRESENT:'Питание подтверждено',ABSENT:'Питание не подтверждено',UNKNOWN:'Питание неизвестно',FAULT:'Ошибка питания',RESERVE:'Переход на батарею',COLD:'Запрос на подогрев',WARM:'Запрос на подогрев снят',START:'Начат нагрев',STOP:'Нагрев остановлен'};
+Object.assign(reasons,{CELL_VOLTAGE_UNKNOWN:'Ожидание свежих напряжений ячеек',SOC_UNKNOWN:'Ожидание достоверного SOC',INVALID_TIMER:'Выберите от 10 до 60 минут',ALREADY_RUNNING:'Таймер уже идёт',NVS_WRITE_FAILED:'Не удалось сохранить остановку автоматики',OPERATOR_STOP:'Остановлено вручную',SOC_LIMIT:'Резерв заряда 60%',MANUAL_LOW_VOLTAGE:'Низкое напряжение ячейки'});
 const message=k=>reasons[k]||'Проверьте систему';
 for(let i=0;i<4;i++)$('cells').insertAdjacentHTML('beforeend','<div class="cell"><small>'+labels[i]+'</small><b id="c'+i+'">—</b></div>');
 for(let i=0;i<3;i++)$('zones').insertAdjacentHTML('beforeend','<div class="zone"><div class="row"><b>Обогрев '+(i+1)+' <small>· '+labels[4+i].toLowerCase()+'</small></b></div>'+(i===1?'<div class="row muted" style="margin-bottom:7px"><span>Зона BMS · силовые ключи</span><span id="mos">—</span></div>':'')+'<div class="row muted"><span id="z'+i+'">—</span><span id="p'+i+'">—</span></div><div class="track"><div id="bar'+i+'" style="width:0"></div></div></div>');
-let state=null,historyData={samples:[],events:[]},weekly={week:0,rev:-1,samples:[]},revision=-1,busy=false,polling=false;
+let state=null,historyData={samples:[],events:[]},weekly={week:0,rev:-1,samples:[]},revision=-1,busy=false,polling=false,manualFeedbackError='';
 function render(s){
  const t=s.t;
  put('ble',s.ble?'BLE подключён':'Нет BLE','led '+(s.ble?'good':'warn'));
@@ -174,7 +176,8 @@ function render(s){
  put('safety',blocked?'Блокировка':s.reason!=='NONE'&&s.reason!=='DISABLED'?'Ожидание':s.profileWarning?'Проверьте BMS':local?'Ограничение зон':'В норме',blocked?'bad':(local||s.profileWarning||s.reason!=='NONE')?'warn':'good');
  put('profile',!s.fresh?'—':s.profile?'Проверен':'Не подтверждён',!s.fresh?'muted':s.profile?'good':'warn');
  const active=s.pwm.some(Boolean);
- put('mode',s.manualActive?(active?'Ручной нагрев':'Ручной · ожидание'):!s.enabled?'Выключен':active?'Нагрев':blocked?'Заблокирован':'Ожидание','tag '+(active?'warn':blocked?'bad':''));
+ const autoLabel=s.heatMode==='FROST'?'Мороз · АКБ':s.heatMode==='CHARGE_PREHEAT'?'Прогрев к заряду':'Ожидание питания';
+ put('mode',s.manualActive?(active?'Ручной нагрев':'Ручной · ожидание'):!s.enabled?'Выключен':autoLabel,'tag '+(active?'warn':blocked?'bad':''));
  const alerts=[];
  if(s.bound===false)alerts.push('Устройство батареи не привязано');
  else if(!s.fresh)alerts.push(s.ble?'Связь есть, ожидаем пакет измерений':'Восстанавливаем Bluetooth');
@@ -193,7 +196,11 @@ function render(s){
  put('manualTime',s.manualActive?Math.floor(s.manualRemainingSec/60)+':'+String(s.manualRemainingSec%60).padStart(2,'0'):(s.manualStopReason==='TIMEOUT'?'Таймер завершён':s.manualStopReason&&s.manualStopReason!=='NONE'?message(s.manualStopReason):'—'),s.manualActive?'good':'muted');
  $('manualMinutes').disabled=busy||s.manualActive;
  $('manualStart').disabled=busy||s.manualActive||!s.driver||s.otaActive||s.reason==='RESET_LOCK';
- put('note',s.manualActive?'Ручной таймер идёт; при потере данных ждём восстановления':s.otaActive?'Автоматика временно приостановлена для обновления':s.enabled?'Авто · Пуск ниже 0 °C · Остановка при +10 °C':'Остановка сохраняется после перезапуска. Возобновите вручную.');
+ if(s.manualActive){manualFeedbackError='';put('manualFeedback',active?'Нагрев включён · PWM '+s.pwm.map(v=>Math.round(v*100/255)+'%').join(' / '):s.reason==='NONE'?'Плавный пуск матов…':'Таймер идёт · '+message(s.reason),active?'good':'warn');}
+ else if(manualFeedbackError)put('manualFeedback',manualFeedbackError,'bad');
+ else if(s.manualStopReason&&s.manualStopReason!=='NONE')put('manualFeedback',s.manualStopReason==='TIMEOUT'?'Таймер завершён':message(s.manualStopReason),'muted');
+ else put('manualFeedback','','muted');
+ put('note',s.manualActive?'Авто выключено на время ручного пуска и после таймера.':s.otaActive?'Автоматика временно приостановлена для обновления':s.enabled?'От батареи: пуск ниже 0 °C, до +10 °C, резерв 60%. Внешнее питание: прогрев к заряду до +10 °C.':'Остановка сохраняется после перезапуска. Возобновите вручную.');
  $('emergencyStop').disabled=busy;
  $('toggle').disabled=busy||s.enabled||!s.driver||s.reason==='OTA';
  $('systemReset').disabled=busy||s.reason==='OTA';
@@ -312,7 +319,7 @@ async function request(path,options={}){
  const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),4500);
  try{
   const res=await fetch('/api/'+path,{cache:'no-store',signal:abort.signal,...options});
-  if(!res.ok)throw Error('HTTP '+res.status);return res.status===204?null:await res.json();
+  if(!res.ok){let detail='HTTP '+res.status;try{const d=await res.json();if(typeof d.error==='string')detail=d.error}catch{}throw Error(detail)}return res.status===204?null:await res.json();
  }finally{clearTimeout(timeout)}
 }
 function warn(text){$('offline').hidden=false;put('offline',text,'bad')}
@@ -340,7 +347,7 @@ async function refresh(){
 }
 function disableCommands(){for(const id of ['toggle','emergencyStop','systemReset','manualStart','manualMinutes'])$(id).disabled=true;}
 async function setEnabled(on){
- if(busy||!state)return;busy=true;disableCommands();
+ if(busy||!state)return;manualFeedbackError='';busy=true;disableCommands();
  let failed=false;
  try{await request('heat',{method:'POST',headers:{'X-Magadan-Token':state.token},body:new URLSearchParams({enabled:on?'1':'0'})})}
  catch{failed=true}
@@ -349,12 +356,19 @@ async function setEnabled(on){
 $('manualStart').onclick=async()=>{
  if(busy||!state||state.manualActive)return;
  const minutes=Number($('manualMinutes').value);
- if(!Number.isInteger(minutes)||minutes<10||minutes>60){warn('Выберите от 10 до 60 минут');return}
- if(!window.confirm('Запустить ручной нагрев на '+minutes+' мин? Автоматический режим будет выключен. Наблюдайте за матами.'))return;
- busy=true;disableCommands();let failed=false;
- try{await request('manual-heat',{method:'POST',headers:{'X-Magadan-Token':state.token},body:new URLSearchParams({minutes:String(minutes)})})}
- catch{failed=true}
- finally{busy=false;revision=-1;await refresh();if(failed)warn('Пуск не подтверждён. Проверьте текущий режим.')}
+ if(!Number.isInteger(minutes)||minutes<10||minutes>60){put('manualFeedback',message('INVALID_TIMER'),'warn');return}
+ // Selecting duration and pressing the explicit Start button is the action.
+ // Native confirmation dialogs can be blocked by captive-portal WebViews.
+ manualFeedbackError='';busy=true;disableCommands();put('manualFeedback','Отправляем запрос…','muted');let failed='';
+ try{
+  const fresh=await request('state');state=fresh;
+  if(fresh.manualActive)throw Error('ALREADY_RUNNING');
+  const ack=await request('manual-heat',{method:'POST',headers:{'X-Magadan-Token':fresh.token},body:new URLSearchParams({minutes:String(minutes)})});
+  if(!ack||!ack.accepted)throw Error('ACK_MISSING');
+  state.token=ack.token||fresh.token;state.manualActive=true;state.manualRemainingSec=ack.remainingSec;
+  put('manualTime',minutes+':00','good');put('manualFeedback','Пуск принят · проверяем фактический PWM','good');
+ }catch(e){failed=e.message}
+ finally{busy=false;revision=-1;if(failed)manualFeedbackError='Пуск: '+(reasons[failed]||failed);await refresh();if(manualFeedbackError)put('manualFeedback',manualFeedbackError,'bad')}
 };
 $('emergencyStop').onclick=()=>setEnabled(false);
 $('toggle').onclick=()=>{if(state&&!state.enabled)$('confirm').showModal()};

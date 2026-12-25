@@ -97,7 +97,7 @@ void LocalDashboard::begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOu
     });
     server_.on("/api/diagnostics", HTTP_GET, [this]() { if(authorize()) driveDiagnostics_.send(server_); });
     server_.on("/api/heat", HTTP_POST, [this]() { if (!authorize()) return; command(); });
-    server_.on("/api/manual-heat",HTTP_POST,[this](){if(mutationAuthorized())manualCommand();});
+    server_.on("/api/manual-heat",HTTP_POST,[this](){if(mutationAuthorized())manualCommand();else Log.println("[MANUAL] Request authorization rejected");});
     server_.on("/api/fault-reset", HTTP_POST, [this]() { if (!authorize()) return; resetFault(); });
     server_.on("/update",HTTP_GET,[this](){if(!authorize())return; server_.sendHeader("Cache-Control","no-store");server_.sendHeader("X-Frame-Options","DENY");server_.send_P(200,"text/html; charset=utf-8",smartOtaPage);});
     server_.on("/api/ota",HTTP_GET,[this](){if(authorize())ota_.state(server_);});
@@ -158,6 +158,7 @@ void LocalDashboard::command() {
         return;
     }
     s_->manualHeat.cancel();
+    s_->manualStopReason=value=="0"?"OPERATOR_STOP":"NONE";
     outputs_->allOff();
     if (value == "0") {
         s_->heatingEnabled=false;
@@ -176,21 +177,32 @@ void LocalDashboard::command() {
 
 void LocalDashboard::manualCommand(){
     const String value=server_.arg("minutes");
+    auto reject=[&](int status,const char* why){
+        Log.printf("[MANUAL] Request rejected: %s\n",why);
+        String body="{\"error\":\"";body+=why;body+="\"}";
+        server_.send(status,"application/json",body);
+    };
     if(value.length()!=2 || value[0]<'0' || value[0]>'9' ||
-       value[1]<'0' || value[1]>'9'){server_.send(400);return;}
+       value[1]<'0' || value[1]>'9'){reject(400,"INVALID_TIMER");return;}
     const unsigned minutes=(value[0]-'0')*10u+(value[1]-'0');
     if(minutes<ManualHeatTimer::minMinutes || minutes>ManualHeatTimer::maxMinutes){
-        server_.send(400);return;
+        reject(400,"INVALID_TIMER");return;
     }
-    if(!outputs_->ready() || s_->resetLock || s_->otaInProgress ||
-       s_->manualHeat.active(millis())){server_.send(409);return;}
+    if(!outputs_->ready()){reject(409,"PWM_FAULT");return;}
+    if(s_->resetLock){reject(409,"RESET_LOCK");return;}
+    if(s_->otaInProgress){reject(409,"OTA");return;}
+    if(s_->manualHeat.active(millis())){reject(409,"ALREADY_RUNNING");return;}
     outputs_->allOff();
     s_->driverReady=outputs_->ready();
     if(!startManualHeat(*s_,millis(),minutes)){
-        token_=randomKey();server_.send(503);return;
+        s_->manualStopReason="NVS_WRITE_FAILED";
+        token_=randomKey();reject(503,"NVS_WRITE_FAILED");return;
     }
-    Log.printf("[MANUAL] Timer started: %u min\n",minutes);
-    token_=randomKey();server_.send(204);
+    Log.printf("[MANUAL] Timer started: %u min; awaiting live safety qualification\n",minutes);
+    token_=randomKey();
+    StaticJsonDocument<256> result;
+    result["accepted"]=true;result["remainingSec"]=minutes*60u;result["token"]=token_;
+    String json;serializeJson(result,json);server_.send(200,"application/json",json);
 }
 
 void LocalDashboard::sendState() {
@@ -254,6 +266,11 @@ void LocalDashboard::sendState() {
     doc["manualStopReason"] = s.manualStopReason;
     doc["manualRemainingSec"] = (s.manualHeat.remainingMs(now)+999u)/1000u;
     doc["manualMaxDuty"] = ManualHeatTimer::maxDuty;
+    doc["heatMode"] = heatModeName(p.mode);
+    doc["cellVoltageFresh"] = b.frameFresh&&isfinite(b.cellMinV)&&isfinite(b.cellMaxV);
+    doc["cellMinV"] = b.frameFresh?b.cellMinV:NAN;
+    doc["cellMaxV"] = b.frameFresh?b.cellMaxV:NAN;
+    doc["cellVoltageLimits"] = b.cellVoltageLimitsValid;
     doc["tempGrace"] = p.graceRemainingMs!=0;
     doc["driver"] = outputs_->ready();
     doc["reason"] = heatBlockName(outputs_->ready() ? p.reason : HeatBlock::Driver);

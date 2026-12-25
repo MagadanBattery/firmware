@@ -87,7 +87,7 @@ int main() {
     bad=cold();bad.temperatures.bms[0]=40;blocked(bad,HeatBlock::OverTemperature);
     bad=cold();bad.temperatures.bms[0]=32;blocked(bad,HeatBlock::OverTemperature);
     bad=cold();bad.ina.volts[0]=14.6f;bad.ina.volts[1]=14.55f;bad.heatingEnabled=false;blocked(bad,HeatBlock::Disabled);
-    bad=cold();bad.ina.volts[0]=14.6f;bad.ina.volts[1]=14.55f;bad.externalSource=SourceState::Absent;blocked(bad,HeatBlock::SourceAbsent);
+    bad=cold();bad.ina.volts[0]=14.6f;bad.ina.volts[1]=14.55f;bad.externalSource=SourceState::Absent;blocked(bad,HeatBlock::SocUnknown);
     bad=cold();bad.battery.dischargeMosOn=false;blocked(bad,HeatBlock::DischargeMosOff);
     bad=cold();bad.battery.cellLimitsApproved=false;blocked(bad,HeatBlock::CellLimits);
     bad=cold();bad.battery.chargeMosOn=true;bad.ina.volts[2]=2.9f;blocked(bad,HeatBlock::PowerFault);
@@ -189,17 +189,87 @@ int main() {
     unsafe=m;unsafe.temperatures.bms[0]=25;blocked(unsafe,HeatBlock::ManualTemperature);
     unsafe=m;unsafe.temperatures.bmsFresh=false;unsafe.temperatures.bms[0]=NAN;
     unsafe.temperatures.absentMask=1;blocked(unsafe,HeatBlock::BmsTemperature);
-    // AUTO at +1 C does not start; frost starts; +10 C ends it.
-    auto a=m;a.manualHeat.cancel();a.heatingEnabled=true;a.externalSource=SourceState::Present;
-    for(float& v:a.temperatures.bms)v=1;
-    SafetySupervisor autos;
-    for(uint32_t now=1000;now<=2500;now+=250)assert(!step(autos,a,now).allowed);
+    // DEV11: replay reported 6.2..6.9 C and 99% SOC with actual live cell
+    // voltage proof. MANUAL is independent of charge MOS and source state.
+    auto logged=m;logged.battery.chargeMosOn=false;logged.battery.currentA=0;
+    logged.battery.soc=99;logged.battery.packVoltage=13.238f;
+    logged.ina.volts[0]=12.784f;logged.ina.volts[1]=12.784f;logged.ina.volts[2]=3.320f;
+    logged.temperatures.bms[0]=6.9f;logged.temperatures.bms[1]=6.3f;
+    logged.temperatures.bms[2]=6.2f;logged.temperatures.bms[3]=6.5f;
+    SafetySupervisor logManual;HeaterControl logHeat;
+    for(uint32_t now=1000;now<=2500;now+=250){
+        auto lp=step(logManual,logged,now);logHeat.update(logged,lp,now);
+        if(now==2000)assert(lp.allowed&&logHeat.duty[0]>0); // first qualified step
+    }
+    const auto timerLeft=logged.manualHeat.remainingMs(2500);
+    logged.battery.cellMinV=NAN;
+    assert(step(logManual,logged,2750).reason==HeatBlock::CellVoltageUnknown);
+    assert(timerLeft>0&&logged.manualHeat.active(2750));
+    logged.battery.cellMinV=3.30f;
+    for(uint32_t now=3000;now<=4000;now+=250){
+        auto lp=step(logManual,logged,now);
+        if(now==4000)assert(lp.allowed);
+    }
+    // Battery frost: +6 C no heat; below 0 starts; 60% ends and
+    // a rounding fluctuation must not resume until external charging returns.
+    auto a=logged;a.manualHeat.cancel();a.heatingEnabled=true;
+    a.externalSource=SourceState::Absent;
+    SafetySupervisor frost;HeaterControl frostHeat;
+    for(uint32_t now=1000;now<=2500;now+=250)assert(!step(frost,a,now).allowed);
     for(float& v:a.temperatures.bms)v=-1;
-    assert(step(autos,a,2750).allowed);
-    for(float& v:a.temperatures.bms)v=9;
-    assert(step(autos,a,3000).allowed);
-    for(float& v:a.temperatures.bms)v=10;
-    assert(!step(autos,a,3250).allowed);
+    for(uint32_t now=2750;now<=6500;now+=250){
+        auto fp=step(frost,a,now);frostHeat.update(a,fp,now);
+        if(now>=6000)assert(fp.allowed&&fp.mode==HeatMode::Frost&&fp.onBattery);
+        for(auto duty:frostHeat.duty)assert(duty<=ManualHeatTimer::maxDuty);
+    }
+    a.battery.soc=60;
+    auto fp=step(frost,a,6750);assert(!fp.allowed&&fp.reason==HeatBlock::SocLimit);
+    frostHeat.update(a,fp,6750);for(auto duty:frostHeat.duty)assert(!duty);
+    a.battery.soc=61;assert(step(frost,a,7000).reason==HeatBlock::SocLimit);
+    a.externalSource=SourceState::Present;a.battery.currentA=0;
+    a.ina.volts[0]=13.92f;a.ina.volts[1]=13.90f;
+    for(uint32_t now=7250;now<=8250;now+=250){
+        auto ep=step(frost,a,now);
+        if(now==8250)assert(ep.allowed&&ep.mode==HeatMode::ChargePreheat&&!ep.onBattery);
+    }
+    // Charge preheat at the reported +6 C when the charge MOS is OFF:
+    // INA compensation's estimated +8.2 C is a cutback, not a substitute
+    // for the BMS's physical charge-enable temperature.
+    auto cpre=logged;cpre.manualHeat.cancel();cpre.heatingEnabled=true;
+    cpre.externalSource=SourceState::Present;cpre.battery.soc=60;
+    cpre.ina.volts[0]=13.92f;cpre.ina.volts[1]=13.90f;
+    SafetySupervisor cps;HeaterControl cph;
+    for(uint32_t now=1000;now<=6000;now+=250){
+        auto cp=step(cps,cpre,now);cph.update(cpre,cp,now);
+        if(now>=2000)assert(cp.allowed&&cp.mode==HeatMode::ChargePreheat&&!cp.onBattery);
+        for(auto duty:cph.duty)assert(duty<=ManualHeatTimer::maxDuty);
+    }
+    assert(cph.duty[0]&&cph.duty[1]&&cph.duty[2]);
+    for(float& v:cpre.temperatures.bms)v=10;
+    auto cp=step(cps,cpre,6250);assert(!cp.allowed);
+    cph.update(cpre,cp,6250);for(auto duty:cph.duty)assert(!duty);
+    // Loss of source at +6 C must not inherit previous charge demand.
+    for(float& v:cpre.temperatures.bms)v=6;
+    cpre.externalSource=SourceState::Absent;cpre.ina.volts[0]=12.784f;cpre.ina.volts[1]=12.784f;
+    for(uint32_t now=6500;now<=10000;now+=250)assert(!step(cps,cpre,now).allowed);
+    // Below LF105 discharge limit, no battery-powered heat, even with high SOC.
+    cpre.battery.soc=99;
+    for(float& v:cpre.temperatures.bms)v=-37;
+    blocked(cpre,HeatBlock::ColdDischarge);
+    // External voltage alone does not permit battery discharge below the
+    // reserve. A live negative BMS current must enforce the same floor.
+    auto net=logged;net.manualHeat.cancel();net.heatingEnabled=true;
+    net.externalSource=SourceState::Present;net.battery.chargeMosOn=true;
+    net.battery.currentA=-1;net.battery.soc=60;
+    blocked(net,HeatBlock::SocLimit);
+    net.battery.currentA=0;net.ina.volts[0]=12.8f;net.ina.volts[1]=12.8f;
+    blocked(net,HeatBlock::SocLimit);
+    // No measurements, even with frost evidence or a manual request, never
+    // give a new heater permit.
+    auto blind=logged;blind.battery.frameFresh=false;blind.temperatures.bmsFresh=false;
+    blind.environmentFresh=true;blind.environmentTemp=-37;
+    blocked(blind,HeatBlock::BmsStale);
+    puts("DEV11: actual 6 C manual, two AUTO modes, 60% latch, true BMS preheat target and charge-mos-off PASS");
     // A single explicitly missing sensor permits a bounded hold of existing
     // low power, never an increase. Three missing sensors do not.
     a=m;a.heatingEnabled=false;a.boardTempFresh=true;a.boardTempC=-10;

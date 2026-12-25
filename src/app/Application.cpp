@@ -232,8 +232,13 @@ void Application::reportSafety(const HeatPermit& p) {
     Log.printf("[SAFETY] demand=%u coreMin=%.2f profile=%u enabled=%u reserve=%u battery=%u\n",p.preheatDemand,p.bmsMinimumC,snapshot_.battery.profileVerified,snapshot_.heatingEnabled,p.reserve,p.onBattery);
     Log.printf("[ZONES] LEFT=%s RIGHT=%s BOTTOM=%s\n",heatBlockName(p.zone[0]),heatBlockName(p.zone[1]),heatBlockName(p.zone[2]));
     Log.printf("[PWM] GPIO5=%u GPIO6=%u GPIO7=%u driver=%u leaseExpirations=%lu\n",heaterOutputs_.applied(0),heaterOutputs_.applied(1),heaterOutputs_.applied(2),heaterOutputs_.ready(),static_cast<unsigned long>(heaterOutputs_.deadlineExpirations()));
-    Log.printf("[MANUAL] active=%u remaining=%lu s\n",p.manualMode,
-                  static_cast<unsigned long>((snapshot_.manualHeat.remainingMs(now)+999u)/1000u));
+    Log.printf("[HEAT MODE] mode=%s request=%u reserve=%u battery=%u\n",
+                  heatModeName(p.mode),p.preheatDemand,p.reserve,p.onBattery);
+    Log.printf("[MANUAL] active=%u remaining=%lu s reason=%s lastStop=%s cellMin=%.3f cellMax=%.3f limits=%u\n",p.manualMode,
+                  static_cast<unsigned long>((snapshot_.manualHeat.remainingMs(now)+999u)/1000u),
+                  heatBlockName(p.reason),snapshot_.manualStopReason,
+                  snapshot_.battery.frameFresh?snapshot_.battery.cellMinV:NAN,
+                  snapshot_.battery.frameFresh?snapshot_.battery.cellMaxV:NAN,snapshot_.battery.cellVoltageLimitsValid);
     Log.printf("[SAFETY] heater=%s reason=%s\n",
                   p.allowed ? "PERMITTED" : (p.reason == HeatBlock::None ? "STANDBY" : "BLOCKED"),
                   heatBlockName(p.reason));

@@ -72,9 +72,12 @@ enum class HeatBlock : uint8_t {
     // Value 19 is reserved for a removed legacy fault code.
     PowerFault = 20, SocLimit = 21, Confirming = 22, NoZones = 23, MatHot = 24,
     CellLimits = 25, MosLimits = 26, MosHot = 27, ColdDischarge = 28,
-    FaultLatched = 29, RecoveryConfirm = 30, FaultStorage = 31, TempOffsetUnverified = 32, ManualTemperature = 33, ManualLowVoltage = 34
+    FaultLatched = 29, RecoveryConfirm = 30, FaultStorage = 31, TempOffsetUnverified = 32, ManualTemperature = 33, ManualLowVoltage = 34, CellVoltageUnknown = 35, SocUnknown = 36
 };
+enum class HeatMode : uint8_t { Off, WaitingSource, Frost, ChargePreheat, Manual };
+const char* heatModeName(HeatMode mode);
 struct HeatPermit {
+    HeatMode mode=HeatMode::Off;
     bool allowed = false;
     HeatBlock reason = HeatBlock::Disabled;
     HeatBlock zone[3] = {};
@@ -101,9 +104,9 @@ public:
     bool criticalLatched() const { return criticalLatched_; }
     HeatBlock latchedReason() const { return latchedReason_; }
 private:
-    bool demand_ = false;
+    bool frostDemand_ = false, chargeDemand_ = false;
     bool reserve_ = false;
-    bool sourcePermitLatched_ = false;
+    HeatMode lastMode_=HeatMode::Off;
     bool mosTripped_ = false;
     bool tripped_[3] = {};
     bool criticalLatched_ = false, resetRequested_ = false;
