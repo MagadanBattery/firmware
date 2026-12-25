@@ -65,20 +65,26 @@ struct InaState {
     uint32_t sampledMs = 0;
 };
 enum class SourceState : uint8_t { Unknown, Absent, Present, Confirming, Fault };
+// Logical 8-bit PWM: 255 means full ON; the LEDC timer has 256 ticks.
+constexpr unsigned pwmHardwareTicks(uint8_t duty){return duty==255?256u:unsigned(duty);}
+constexpr unsigned pwmDutyForPercent(unsigned pct){return pct>=100?255u:(pct*256u+50u)/100u;}
+// Preserve the previous low-power ceiling for AUTO battery heating,
+// charge-preheat cutback and transient measurement grace.
+constexpr uint8_t kLowPowerHeatDuty=64;
 // RAM-only, wrap-safe timer. A restart can never resume a manual cycle.
 struct ManualHeatTimer {
-    static constexpr uint8_t minMinutes=10, maxMinutes=60, maxDuty=64;
+    static constexpr uint8_t minMinutes=10, maxMinutes=60, maxDuty=255, defaultPower=25;
     uint32_t startedMs=0, durationMs=0;
-    uint8_t powerPct=100; // percentage of the existing manual PWM ceiling, not of full duty
+    uint8_t powerPct=defaultPower; // absolute PWM percent
     uint32_t remainingMs(uint32_t now) const {
         const uint32_t elapsed=now-startedMs;
         return durationMs && elapsed<durationMs ? durationMs-elapsed : 0;
     }
     bool active(uint32_t now) const { return remainingMs(now)!=0; }
     unsigned requestedDuty() const {
-        return (unsigned(powerPct<=100?powerPct:100)*maxDuty+50u)/100u;
+        return pwmDutyForPercent(powerPct);
     }
-    bool start(uint32_t now,unsigned minutes,unsigned power=100) {
+    bool start(uint32_t now,unsigned minutes,unsigned power=defaultPower) {
         if(minutes<minMinutes || minutes>maxMinutes || power>100 || active(now))return false;
         powerPct=uint8_t(power);startedMs=now;durationMs=minutes*60000u;return true;
     }

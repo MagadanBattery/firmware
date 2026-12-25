@@ -121,8 +121,8 @@ bool HeaterOutputs::writeDuty(uint8_t z, uint8_t duty) {
     if (z >= 3 || !attached_[z])
         return false;
 
-    // Keep hpoint + duty <= 255 (no wrap) for every 8-bit value.
-    // The original phases are unchanged whenever possible.
+    // Preserve phase offsets for partial PWM. Logical 255 is the full-on
+    // endpoint: 256 timer ticks with hpoint zero (ESP32-S3, 8-bit LEDC).
     const uint32_t maxPhase = 255u - static_cast<uint32_t>(duty);
     const uint32_t nominalPhase = kHeaterHpoint[z];
     const uint32_t phase = duty == 0 ? 0u :
@@ -135,7 +135,7 @@ bool HeaterOutputs::writeDuty(uint8_t z, uint8_t duty) {
     esp_err_t result = ledc_set_duty_with_hpoint(
         LEDC_LOW_SPEED_MODE,
         channel,
-        duty,
+        pwmHardwareTicks(duty),
         phase
     );
 

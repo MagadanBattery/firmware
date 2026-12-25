@@ -133,7 +133,7 @@ footer{padding:18px 2px 0}select{font-size:13px;padding:7px 9px}#note{min-height
 <div class="divider"><div class="row"><b>Ручной нагрев</b><strong id="manualTime">—</strong></div>
 <div class="manual-control-grid">
   <div class="manual-control"><span class="manual-control-label">Таймер · мин</span><div class="manual-wheel-wrap"><div id="manualMinutes" class="manual-wheel" role="spinbutton" tabindex="0" aria-label="Продолжительность в минутах" aria-valuemin="10" aria-valuemax="60" aria-valuenow="10" aria-valuetext="10 минут"><div class="manual-wheel-spacer" aria-hidden="true"></div></div></div><small>Прокрутите</small></div>
-  <div class="manual-control"><span class="manual-control-label">PWM ручного пуска</span><div id="manualKnob" class="manual-knob" role="slider" tabindex="0" aria-label="Заданный PWM ручного нагрева, реальные проценты" aria-valuemin="0" aria-valuemax="25" aria-valuenow="25"><svg viewBox="0 0 150 150" aria-hidden="true"><path d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" fill="none" stroke="#30414b" stroke-width="9" stroke-linecap="round"/><path id="manualLimitArc" d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" pathLength="100" stroke-dasharray="25 100" fill="none" stroke="#674540" stroke-width="9" stroke-linecap="round"/><path id="manualPowerArc" d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" pathLength="100" stroke-dasharray="25 100" fill="none" stroke="#ff574e" stroke-width="4.25" stroke-linecap="round"/><circle id="manualPowerThumb" cx="24.2" cy="54.0" r="4.3" fill="#ffd7cc"/><text x="26" y="130" fill="#a0b2bb" font-size="10">0</text><text x="108" y="130" fill="#a0b2bb" font-size="10">100</text></svg><div class="manual-knob-value"><strong id="manualPowerValue">25%</strong><small>задано PWM</small></div></div><small id="manualPowerTarget">Доступно до 25% PWM</small></div>
+  <div class="manual-control"><span class="manual-control-label">PWM ручного пуска</span><div id="manualKnob" class="manual-knob" role="slider" tabindex="0" aria-label="Заданный PWM ручного нагрева, реальные проценты" aria-valuemin="0" aria-valuemax="100" aria-valuenow="25"><svg viewBox="0 0 150 150" aria-hidden="true"><path d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" fill="none" stroke="#30414b" stroke-width="9" stroke-linecap="round"/><path id="manualPowerArc" d="M36.1 113.9 A55 55 0 1 1 113.9 113.9" pathLength="100" stroke-dasharray="25 100" fill="none" stroke="#ff574e" stroke-width="4.25" stroke-linecap="round"/><circle id="manualPowerThumb" cx="24.2" cy="54.0" r="4.3" fill="#ffd7cc"/><text x="26" y="130" fill="#a0b2bb" font-size="10">0</text><text x="108" y="130" fill="#a0b2bb" font-size="10">100</text></svg><div class="manual-knob-value"><strong id="manualPowerValue">25%</strong><small>задано PWM</small></div></div><small id="manualPowerTarget">Диапазон 0–100% PWM</small></div>
 </div>
 <p class="muted manual-pwm-label" id="manualApplied">Фактический PWM —</p>
 <button type="button" class="primary" id="manualPowerApply" hidden disabled>Применить мощность</button>
@@ -194,7 +194,7 @@ function cellValue(raw,correction,scale=1){
 }
 function clock(ms){const sec=Math.floor(ms/1000);return [Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(n=>(''+n).padStart(2,'0')).join(':')}
 const labels=['Ячейка 1','Ячейка 2','Ячейка 3','Ячейка 4','Левый','Правый','Нижний','Блок ESP32','BMS','Воздух'];
-const reasons={FAULT_LATCHED:"Авария сохранена · сброс после устранения",RECOVERY_CONFIRM:"Восстановление данных",FAULT_STORAGE:"Ошибка памяти защит",BOARD_FAULT:'Датчик электроники отсутствовал (архив)',BOARD_OK:'Датчик электроники восстановлен',ZONE_RESTORED:'Зона восстановлена',NONE:'Блокировка снята',DISABLED:'Режим выключен',OTA:'Обновление программы',RESET_LOCK:'Выполняется перезапуск',BMS_OFFLINE:'Нет связи с BMS',BMS_STALE:'Данные BMS устарели',BMS_PROFILE:'Проверьте настройки BMS',CELL_LIMITS:'Проверьте температурные защиты батареи',MOS_LIMITS_UNVERIFIED:'Проверьте пороги защиты ключей BMS',MOS_HOT:'Перегрев ключей BMS',COLD_DISCHARGE:'Ниже −20 °C требуется подтверждённое питание без разряда',MANUAL_TEMPERATURE:'Достигнут предел температуры ручного режима',MANUAL_LOW_VOLTAGE:'Низкое или неподтверждённое напряжение ячеек',CELL_COUNT:'Проверьте состав батареи',BMS_TEMP_INVALID:'Нет достоверных показаний всех датчиков',TEMP_OFFSET_UNVERIFIED:'Поправка температуры не подтверждена',PROBE_ROM_UNVERIFIED:'Датчик не найден',PROBE_STALE:'Нет свежих измерений',PROBE_TEMP_INVALID:'Ошибка датчика',SOURCE_UNKNOWN:'Нет данных о питании',SOURCE_ABSENT:'Ожидание внешнего питания',DISCHARGE_MOS_OFF:'BMS запретила разряд',ENV_STALE:'Нет данных о климате',OVER_TEMPERATURE:'Перегрев ячейки',PWM_FAULT:'Сбой управления матами',BMS_DATA:'Неверные данные BMS',POWER_FAULT:'Напряжение вне безопасного диапазона или нет данных INA',SOC_LIMIT:'Резерв заряда: 60% · ручной нагрев завершён',CONFIRMING:'Проверка питания',NO_ZONES:'Нет доступных матов',MAT_HOT:'Перегрев мата',BOOT:'Контроллер запущен',BLE_ON:'BLE подключён',BLE_OFF:'Связь BLE потеряна',DATA_ON:'Данные BMS получены',DATA_OFF:'Данные BMS недоступны',ARM:'Автоматический режим',DISARM:'Подогрев приостановлен',PRESENT:'Питание подтверждено',ABSENT:'Питание не подтверждено',UNKNOWN:'Питание неизвестно',FAULT:'Ошибка питания',RESERVE:'Переход на батарею',COLD:'Запрос на подогрев',WARM:'Запрос на подогрев снят',START:'Начат нагрев',STOP:'Нагрев остановлен'};
+const reasons={POWER_SCALE:"Обновите страницу для реальной шкалы PWM",FAULT_LATCHED:"Авария сохранена · сброс после устранения",RECOVERY_CONFIRM:"Восстановление данных",FAULT_STORAGE:"Ошибка памяти защит",BOARD_FAULT:'Датчик электроники отсутствовал (архив)',BOARD_OK:'Датчик электроники восстановлен',ZONE_RESTORED:'Зона восстановлена',NONE:'Блокировка снята',DISABLED:'Режим выключен',OTA:'Обновление программы',RESET_LOCK:'Выполняется перезапуск',BMS_OFFLINE:'Нет связи с BMS',BMS_STALE:'Данные BMS устарели',BMS_PROFILE:'Проверьте настройки BMS',CELL_LIMITS:'Проверьте температурные защиты батареи',MOS_LIMITS_UNVERIFIED:'Проверьте пороги защиты ключей BMS',MOS_HOT:'Перегрев ключей BMS',COLD_DISCHARGE:'Ниже −20 °C требуется подтверждённое питание без разряда',MANUAL_TEMPERATURE:'Достигнут предел температуры ручного режима',MANUAL_LOW_VOLTAGE:'Низкое или неподтверждённое напряжение ячеек',CELL_COUNT:'Проверьте состав батареи',BMS_TEMP_INVALID:'Нет достоверных показаний всех датчиков',TEMP_OFFSET_UNVERIFIED:'Поправка температуры не подтверждена',PROBE_ROM_UNVERIFIED:'Датчик не найден',PROBE_STALE:'Нет свежих измерений',PROBE_TEMP_INVALID:'Ошибка датчика',SOURCE_UNKNOWN:'Нет данных о питании',SOURCE_ABSENT:'Ожидание внешнего питания',DISCHARGE_MOS_OFF:'BMS запретила разряд',ENV_STALE:'Нет данных о климате',OVER_TEMPERATURE:'Перегрев ячейки',PWM_FAULT:'Сбой управления матами',BMS_DATA:'Неверные данные BMS',POWER_FAULT:'Напряжение вне безопасного диапазона или нет данных INA',SOC_LIMIT:'Резерв заряда: 60% · ручной нагрев завершён',CONFIRMING:'Проверка питания',NO_ZONES:'Нет доступных матов',MAT_HOT:'Перегрев мата',BOOT:'Контроллер запущен',BLE_ON:'BLE подключён',BLE_OFF:'Связь BLE потеряна',DATA_ON:'Данные BMS получены',DATA_OFF:'Данные BMS недоступны',ARM:'Автоматический режим',DISARM:'Подогрев приостановлен',PRESENT:'Питание подтверждено',ABSENT:'Питание не подтверждено',UNKNOWN:'Питание неизвестно',FAULT:'Ошибка питания',RESERVE:'Переход на батарею',COLD:'Запрос на подогрев',WARM:'Запрос на подогрев снят',START:'Начат нагрев',STOP:'Нагрев остановлен'};
 Object.assign(reasons,{INVALID_POWER:'Выберите от 0 до 100%',NO_MANUAL_SESSION:'Таймер уже завершён или остановлен',CELL_VOLTAGE_UNKNOWN:'Ожидание свежих напряжений ячеек',SOC_UNKNOWN:'Ожидание достоверного SOC',INVALID_TIMER:'Выберите от 10 до 60 минут',ALREADY_RUNNING:'Таймер уже идёт',NVS_WRITE_FAILED:'Не удалось сохранить остановку автоматики',OPERATOR_STOP:'Остановлено вручную',SOC_LIMIT:'Резерв заряда 60%',MANUAL_LOW_VOLTAGE:'Низкое напряжение ячейки'});
 const message=k=>reasons[k]||'Проверьте систему';
 for(let i=0;i<4;i++)$('cells').insertAdjacentHTML('beforeend','<div class="cell"><small>'+labels[i]+'</small><b id="c'+i+'">—</b></div>');
@@ -202,7 +202,7 @@ for(let i=0;i<3;i++)$('zones').insertAdjacentHTML('beforeend','<div class="zone"
 let state=null,historyData={samples:[],events:[]},weekly={week:0,rev:-1,samples:[]},revision=-1,busy=false,polling=false,manualFeedbackError='';
 // Manual controls: local draft choices are independent of device acknowledgement.
 const MANUAL_ROW=38;
-let manualSelectedMinutes=10,manualPowerSelected=100,manualPowerDirty=false,manualWasActive=false,manualPointer=null,manualPowerError='',commandEpoch=0,powerBusy=false;
+let manualSelectedMinutes=10,manualPowerSelected=25,manualPowerDirty=false,manualWasActive=false,manualPointer=null,manualPowerError='',commandEpoch=0,powerBusy=false;
 function manualClamp(value,min,max){return Number.isFinite(value)?Math.min(max,Math.max(min,Math.round(value))):min}
 function manualMinutesFromScroll(top){return 10+manualClamp(top/MANUAL_ROW,0,50)}
 function manualDialPercent(dx,dy){
@@ -241,32 +241,26 @@ manualWheel.addEventListener('keydown',e=>{
  const next={ArrowDown:n+1,ArrowRight:n+1,ArrowUp:n-1,ArrowLeft:n-1,PageDown:n+5,PageUp:n-5,Home:10,End:60}[e.key];
  if(next!==undefined){e.preventDefault();manualSetMinutes(next)}
 });
-// The API retains its bounded 0–100 request fraction for compatibility.
- // Every visible dial value and angle is instead an absolute hardware duty.
-function manualCap(){return state&&Number.isInteger(state.manualMaxDuty)&&state.manualMaxDuty>0&&state.manualMaxDuty<=64?state.manualMaxDuty:64}
+// The manual request and displayed dial share the actual hardware PWM scale.
 function manualDutyPercent(duty){return duty===255?100:duty*100/256}
-function manualSelectedDuty(){return Math.round(manualCap()*manualPowerSelected/100)}
 function manualPercentLabel(p){return String(Math.round(p*10)/10)+'%'}
 function manualDrawPower(){
- const cap=manualCap(),p=manualDutyPercent(manualSelectedDuty()),max=manualDutyPercent(cap),deg=(-135+270*p/100)*Math.PI/180;
- put('manualPowerValue',manualPercentLabel(p));put('manualPowerTarget','Доступно до '+manualPercentLabel(max)+' PWM');
- manualKnob.setAttribute('aria-valuemax',String(max));manualKnob.setAttribute('aria-valuenow',String(p));manualKnob.setAttribute('aria-valuetext',manualPercentLabel(p)+' фактической шкалы PWM');
+ const p=manualPowerSelected,deg=(-135+270*p/100)*Math.PI/180;
+ put('manualPowerValue',manualPercentLabel(p));put('manualPowerTarget','Диапазон 0–100% PWM');
+ manualKnob.setAttribute('aria-valuemax','100');manualKnob.setAttribute('aria-valuenow',String(p));manualKnob.setAttribute('aria-valuetext',p+'% заданного PWM');
  const arc=$('manualPowerArc'),thumb=$('manualPowerThumb');
- $('manualLimitArc').setAttribute('stroke-dasharray',max+' 100');
  arc.setAttribute('stroke-dasharray',p+' 100');arc.setAttribute('stroke-width',String(2+9*p/100));
  arc.setAttribute('stroke','rgb(255,'+Math.round(140-65*p/100)+','+Math.round(125-65*p/100)+')');
  arc.style.visibility=p?'visible':'hidden';
  thumb.setAttribute('cx',String(75+55*Math.sin(deg)));thumb.setAttribute('cy',String(75-55*Math.cos(deg)));
  const apply=$('manualPowerApply'),running=!!(state&&state.manualActive);
  apply.hidden=!running;
- const changed=running&&Number.isInteger(state.manualPower)&&manualPowerSelected!==state.manualPower;
+ const changed=running&&Number.isInteger(state.manualPower)&&p!==state.manualPower;
  apply.disabled=busy||powerBusy||!changed||!state.driver||state.otaActive;
- if(running)put('manualPowerApply',powerBusy?'Отправляем…':changed?'Применить '+manualPercentLabel(p):'Мощность задана');
+ if(running)put('manualPowerApply',powerBusy?'Отправляем…':changed?'Применить '+p+'%':'Мощность задана');
 }
 function manualSetPower(p,user=false){
- const cap=manualCap();
- const duty=manualClamp(p*256/100,0,cap);
- manualPowerSelected=manualClamp(duty*100/cap,0,100);
+ manualPowerSelected=manualClamp(p,0,100);
  if(user){manualPowerError='';manualPowerDirty=!!(state&&state.manualActive&&manualPowerSelected!==state.manualPower);}
  manualDrawPower();
 }
@@ -284,7 +278,7 @@ manualKnob.addEventListener('pointermove',e=>{if(manualPointer===e.pointerId)man
 for(const type of ['pointerup','pointercancel','lostpointercapture'])manualKnob.addEventListener(type,e=>{if(manualPointer===e.pointerId)manualPointer=null});
 manualKnob.addEventListener('keydown',e=>{
  if(manualKnob.getAttribute('aria-disabled')==='true')return;
- const p=manualDutyPercent(manualSelectedDuty()),next={ArrowRight:p+1,ArrowUp:p+1,ArrowLeft:p-1,ArrowDown:p-1,PageUp:p+10,PageDown:p-10,Home:0,End:100}[e.key];
+ const p=manualPowerSelected,next={ArrowRight:p+1,ArrowUp:p+1,ArrowLeft:p-1,ArrowDown:p-1,PageUp:p+10,PageDown:p-10,Home:0,End:100}[e.key];
  if(next!==undefined){e.preventDefault();manualSetPower(next,true)}
 });
 function setManualButton(phase,label,pwm=[]){
@@ -547,7 +541,7 @@ $('manualStart').onclick=async()=>{
  try{
   const fresh=await request('state');state=fresh;
   if(fresh.manualActive)throw Error('ALREADY_RUNNING');
-  const ack=await request('manual-heat',{method:'POST',headers:{'X-Magadan-Token':fresh.token},body:new URLSearchParams({minutes:String(minutes),power:String(power)})});
+  const ack=await request('manual-heat',{method:'POST',headers:{'X-Magadan-Token':fresh.token},body:new URLSearchParams({minutes:String(minutes),power:String(power),scale:"absolute"})});
   if(!ack||!ack.accepted||ack.power!==power)throw Error('ACK_MISSING');
   state.token=ack.token||fresh.token;state.manualActive=true;state.manualRemainingSec=ack.remainingSec;state.manualPower=ack.power;state.manualRequestedDuty=ack.requestedDuty;
   manualWasActive=true;manualPowerDirty=false;
@@ -568,7 +562,7 @@ $('manualPowerApply').onclick=async()=>{
   if(busy||epoch!==commandEpoch)return;
   state=fresh;state.receivedAt=Date.now();
   if(!fresh.manualActive)throw Error('NO_MANUAL_SESSION');
-  const ack=await request('manual-power',{method:'POST',headers:{'X-Magadan-Token':fresh.token},body:new URLSearchParams({power:String(power)})});
+  const ack=await request('manual-power',{method:'POST',headers:{'X-Magadan-Token':fresh.token},body:new URLSearchParams({power:String(power),scale:"absolute"})});
   if(busy||epoch!==commandEpoch)return;
   if(!ack||!ack.accepted||ack.power!==power)throw Error('ACK_MISSING');
   state.token=ack.token||fresh.token;state.manualPower=ack.power;state.manualRequestedDuty=ack.requestedDuty;manualPowerDirty=false;

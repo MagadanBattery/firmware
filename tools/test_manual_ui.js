@@ -19,7 +19,7 @@ class Element {
 function context(reject=false) {
  const elements=new Map(),requests=[],writes=[];
  const get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)};
- const status={manualActive:false,token:'fresh',manualPower:100,manualMaxDuty:64,driver:true,otaActive:false,pwm:[0,0,0],reason:'NONE',manualStopReason:'NONE'};
+ const status={manualActive:false,token:'fresh',manualPower:25,manualMaxDuty:255,driver:true,otaActive:false,pwm:[0,0,0],reason:'NONE',manualStopReason:'NONE'};
  const ctx=vm.createContext({
   $:get,document:{createElement:()=>new Element()},
   state:{...status,token:'stale'},busy:false,revision:1,manualFeedbackError:'',
@@ -32,13 +32,15 @@ function context(reject=false) {
    if(route==='state')return {...status};
    if(route==='manual-heat'){
     assert.equal(opts.headers['X-Magadan-Token'],'fresh');
+    assert.equal(opts.body.get('scale'),'absolute');
     if(reject)throw Error('NVS_WRITE_FAILED');
     const power=Number(opts.body.get('power'));status.manualActive=true;status.manualPower=power;
-    return {accepted:true,power,requestedDuty:Math.round(64*power/100),remainingSec:Number(opts.body.get('minutes'))*60,token:'rotated'};
+    return {accepted:true,power,requestedDuty:Math.min(255,Math.round(256*power/100)),remainingSec:Number(opts.body.get('minutes'))*60,token:'rotated'};
    }
    assert.equal(route,'manual-power');assert(status.manualActive);
+   assert.equal(opts.body.get('scale'),'absolute');
    const power=Number(opts.body.get('power'));status.manualPower=power;
-   return {accepted:true,power,requestedDuty:Math.round(64*power/100),token:'rotated2'};
+   return {accepted:true,power,requestedDuty:Math.min(255,Math.round(256*power/100)),token:'rotated2'};
   },
   URLSearchParams
  });
@@ -55,32 +57,39 @@ function context(reject=false) {
  assert.equal(run('manualDialPercent(0,-1)'),50);
  assert.equal(run('manualDialPercent(1,1)'),100);
  assert.equal(get('manualPowerValue').textContent,'25%');
- assert.equal(get('manualKnob').getAttribute('aria-valuemax'),'25');
+ assert.equal(get('manualKnob').getAttribute('aria-valuemax'),'100');
  run('manualSetPower(100,true)');
- assert.equal(get('manualPowerValue').textContent,'25%');
- assert.equal(get('manualPowerArc').attrs['stroke-dasharray'],'25 100');
- run('manualSetMinutes(60);manualSetPower(12.5,true);renderManual(state,false)');
+ assert.equal(get('manualPowerValue').textContent,'100%');
+ assert.equal(get('manualPowerArc').attrs['stroke-dasharray'],'100 100');
+ run('manualSetMinutes(60);manualSetPower(50,true);renderManual(state,false)');
  assert.equal(get('manualMinutes').getAttribute('aria-valuenow'),'60');
- assert.equal(get('manualPowerValue').textContent,'12.5%');
- assert.match(get('manualPowerTarget').textContent,/25%/);
- assert.equal(get('manualPowerArc').attrs['stroke-dasharray'],'12.5 100');
+ assert.equal(get('manualPowerValue').textContent,'50%');
+ assert.match(get('manualPowerTarget').textContent,/100%/);
+ assert.equal(get('manualPowerArc').attrs['stroke-dasharray'],'50 100');
  assert.equal(get('manualButtonText').textContent,'Пуск · 60 мин');
  await get('manualStart').onclick();
  assert.deepEqual(requests.map(r=>r.route),['state','manual-heat']);
  assert.equal(requests[1].opts.body.get('minutes'),'60');
  assert.equal(requests[1].opts.body.get('power'),'50');
  assert.equal(ctx.state.manualRemainingSec,3600);
+ assert.equal(ctx.state.manualRequestedDuty,128);
  assert.equal(get('manualStart').dataset.phase,'waiting');
  assert(!get('manualLed0').classList.contains('on'));
- run('state.pwm=[32,0,32];renderManual(state,true)');
+ run('state.pwm=[128,0,128];renderManual(state,true)');
  assert.equal(get('manualStart').dataset.phase,'heating');
  assert(get('manualLed0').classList.contains('on'));
  assert(!get('manualLed1').classList.contains('on'));
+ run('manualSetPower(100,true)');
+ await get('manualPowerApply').onclick();
+ assert.equal(requests[3].opts.body.get('power'),'100');
+ assert.equal(ctx.state.manualRequestedDuty,255);
+ run('state.pwm=[255,255,255];renderManual(state,true)');
+ assert.match(get('manualApplied').textContent,/100.0% \/ 100.0% \/ 100.0%/);
  run('manualSetPower(0,true)');
  assert.equal(get('manualPowerApply').disabled,false);
  await get('manualPowerApply').onclick();
- assert.deepEqual(requests.map(r=>r.route),['state','manual-heat','state','manual-power']);
- assert.equal(requests[3].opts.body.get('power'),'0');
+ assert.deepEqual(requests.map(r=>r.route),['state','manual-heat','state','manual-power','state','manual-power']);
+ assert.equal(requests[5].opts.body.get('power'),'0');
  assert.equal(status.manualActive,true);
  run('state.pwm=[0,0,0];renderManual(state,false)');
  assert.equal(get('manualStart').dataset.phase,'zero');

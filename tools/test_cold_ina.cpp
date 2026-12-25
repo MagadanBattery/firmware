@@ -158,20 +158,19 @@ int main() {
     m.externalSource=SourceState::Absent;m.heatingEnabled=false;
     for(float& v:m.temperatures.bms)v=8.0f;
     assert(!m.manualHeat.start(1000,9));assert(!m.manualHeat.start(1000,61));
-    assert(m.manualHeat.start(1000,10));assert(!m.manualHeat.start(1250,60));
+    assert(m.manualHeat.start(1000,10,100));assert(!m.manualHeat.start(1250,60));
     assert(m.manualHeat.remainingMs(1000)==600000u);
     SafetySupervisor manual;HeaterControl manualControl;
-    for(uint32_t now=1000;now<=16000;now+=250){
+    for(uint32_t now=1000;now<=61000;now+=250){
         auto mp=step(manual,m,now);
         assert(mp.manualMode);
         if(now>=2000)assert(mp.allowed && mp.onBattery);
         manualControl.update(m,mp,now);
-        for(auto duty:manualControl.duty)assert(duty<=ManualHeatTimer::maxDuty);
     }
-    assert(manualControl.duty[0]&&manualControl.duty[1]&&manualControl.duty[2]);
+    for(auto duty:manualControl.duty)assert(duty==255);
     m.battery.soc=60;
-    auto reserve=step(manual,m,16250);assert(!reserve.allowed && reserve.reason==HeatBlock::SocLimit);
-    manualControl.update(m,reserve,16250);for(auto duty:manualControl.duty)assert(duty==0);
+    auto reserve=step(manual,m,61250);assert(!reserve.allowed && reserve.reason==HeatBlock::SocLimit);
+    manualControl.update(m,reserve,61250);for(auto duty:manualControl.duty)assert(duty==0);
     // External voltage and no discharge do not consume battery reserve.
     auto charging=m;charging.externalSource=SourceState::Present;charging.battery.currentA=1.0f;
     SafetySupervisor ext;
@@ -217,20 +216,20 @@ int main() {
     SafetySupervisor frost;HeaterControl frostHeat;
     for(uint32_t now=1000;now<=2500;now+=250)assert(!step(frost,a,now).allowed);
     for(float& v:a.temperatures.bms)v=-1;
-    for(uint32_t now=2750;now<=6500;now+=250){
+    for(uint32_t now=2750;now<=46500;now+=250){
         auto fp=step(frost,a,now);frostHeat.update(a,fp,now);
         if(now>=6000)assert(fp.allowed&&fp.mode==HeatMode::Frost&&fp.onBattery);
-        for(auto duty:frostHeat.duty)assert(duty<=ManualHeatTimer::maxDuty);
+        for(auto duty:frostHeat.duty)assert(duty<=kLowPowerHeatDuty);
     }
     a.battery.soc=60;
-    auto fp=step(frost,a,6750);assert(!fp.allowed&&fp.reason==HeatBlock::SocLimit);
-    frostHeat.update(a,fp,6750);for(auto duty:frostHeat.duty)assert(!duty);
-    a.battery.soc=61;assert(step(frost,a,7000).reason==HeatBlock::SocLimit);
+    auto fp=step(frost,a,46750);assert(!fp.allowed&&fp.reason==HeatBlock::SocLimit);
+    frostHeat.update(a,fp,46750);for(auto duty:frostHeat.duty)assert(!duty);
+    a.battery.soc=61;assert(step(frost,a,47000).reason==HeatBlock::SocLimit);
     a.externalSource=SourceState::Present;a.battery.currentA=0;
     a.ina.volts[0]=13.92f;a.ina.volts[1]=13.90f;
-    for(uint32_t now=7250;now<=8250;now+=250){
+    for(uint32_t now=47250;now<=48250;now+=250){
         auto ep=step(frost,a,now);
-        if(now==8250)assert(ep.allowed&&ep.mode==HeatMode::ChargePreheat&&!ep.onBattery);
+        if(now==48250)assert(ep.allowed&&ep.mode==HeatMode::ChargePreheat&&!ep.onBattery);
     }
     // Charge preheat at the reported +6 C when the charge MOS is OFF:
     // INA compensation's estimated +8.2 C is a cutback, not a substitute
@@ -242,7 +241,7 @@ int main() {
     for(uint32_t now=1000;now<=6000;now+=250){
         auto cp=step(cps,cpre,now);cph.update(cpre,cp,now);
         if(now>=2000)assert(cp.allowed&&cp.mode==HeatMode::ChargePreheat&&!cp.onBattery);
-        for(auto duty:cph.duty)assert(duty<=ManualHeatTimer::maxDuty);
+        for(auto duty:cph.duty)assert(duty<=kLowPowerHeatDuty);
     }
     assert(cph.duty[0]&&cph.duty[1]&&cph.duty[2]);
     for(float& v:cpre.temperatures.bms)v=10;

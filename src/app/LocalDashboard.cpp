@@ -205,9 +205,12 @@ void LocalDashboard::manualCommand(){
     if(minutes<ManualHeatTimer::minMinutes || minutes>ManualHeatTimer::maxMinutes){
         reject(400,"INVALID_TIMER");return;
     }
-    unsigned power=100;
-    if(server_.hasArg("power")&&!parseManualPower(server_.arg("power"),power)){
-        reject(400,"INVALID_POWER");return;
+    unsigned power=ManualHeatTimer::defaultPower;
+    // Reject old cached normalized-power UIs rather than interpreting their
+    // "100%" as a new full-power request. Legacy timer-only starts stay at 25%.
+    if(server_.hasArg("power")){
+        if(server_.arg("scale")!="absolute"){reject(400,"POWER_SCALE");return;}
+        if(!parseManualPower(server_.arg("power"),power)){reject(400,"INVALID_POWER");return;}
     }
     if(!outputs_->ready()){reject(409,"PWM_FAULT");return;}
     if(s_->resetLock){reject(409,"RESET_LOCK");return;}
@@ -219,7 +222,7 @@ void LocalDashboard::manualCommand(){
         s_->manualStopReason="NVS_WRITE_FAILED";
         token_=randomKey();reject(503,"NVS_WRITE_FAILED");return;
     }
-    Log.printf("[MANUAL] Timer started: %u min, %u%% of manual limit; awaiting live safety qualification\n",minutes,power);
+    Log.printf("[MANUAL] Timer started: %u min, %u%% absolute PWM; awaiting live safety qualification\n",minutes,power);
     token_=randomKey();
     StaticJsonDocument<256> result;
     result["accepted"]=true;result["remainingSec"]=minutes*60u;result["token"]=token_;
@@ -228,6 +231,9 @@ void LocalDashboard::manualCommand(){
 }
 
 void LocalDashboard::manualPowerCommand() {
+    if(server_.arg("scale")!="absolute"){
+        server_.send(400,"application/json","{\"error\":\"POWER_SCALE\"}");return;
+    }
     unsigned power=0;
     if(!parseManualPower(server_.arg("power"),power)){
         server_.send(400,"application/json","{\"error\":\"INVALID_POWER\"}");return;
@@ -241,7 +247,7 @@ void LocalDashboard::manualPowerCommand() {
     // Keep the current authenticated token valid for a concurrent STOP.
     // STOP always invalidates it and cancels the session, so delayed power
     // writes cannot restart heating or extend the timer.
-    Log.printf("[MANUAL] Power requested: %u%% of manual limit (duty %u)\n",
+    Log.printf("[MANUAL] Power requested: %u%% absolute PWM (duty %u)\n",
                power,s_->manualHeat.requestedDuty());
     StaticJsonDocument<256> result;result["accepted"]=true;result["token"]=token_;
     result["power"]=s_->manualHeat.powerPct;result["requestedDuty"]=s_->manualHeat.requestedDuty();

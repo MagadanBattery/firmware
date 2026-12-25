@@ -16,9 +16,9 @@ public:
             const float maxC=p.graceMaxC;
             unsigned limit=0;
             if(isfinite(maxC) && maxC<25.0f){
-                limit=maxC<=20.0f?ManualHeatTimer::maxDuty:
+                limit=maxC<=20.0f?kLowPowerHeatDuty:
                     unsigned((25.0f-maxC)*51.0f);
-                if(limit>ManualHeatTimer::maxDuty)limit=ManualHeatTimer::maxDuty;
+                if(limit>kLowPowerHeatDuty)limit=kLowPowerHeatDuty;
             }
             if(p.manualMode&&limit>s.manualHeat.requestedDuty())limit=s.manualHeat.requestedDuty();
             for(unsigned z=0;z<3;++z){
@@ -68,8 +68,8 @@ public:
                 last_[z] = p.manualMode ? now-1000u : now;
         }
 
-        // AUTO: -50 C -> 255, +10 C -> 0. MANUAL is a timed prototype
-        // test capped at 25% duty; it still obeys the hottest-cell cutback.
+        // AUTO: -50 C -> 255, +10 C -> 0. MANUAL uses the absolute
+        // 0..100% operator request; all safety cutbacks remain mandatory.
         const float core = p.controlMinimumC +
             (p.mode==HeatMode::ChargePreheat ? 0.0f : comp.guardC);
         const float fraction = (10.0f - core) / 60.0f;
@@ -79,21 +79,20 @@ public:
         // A very small duty near +10 C can stall charge preheat indefinitely.
         // Use the existing low-power test duty as a minimum until the actual
         // BMS warm threshold is reached; retain hottest-cell cutback below.
-        if(p.mode==HeatMode::ChargePreheat&&requested<ManualHeatTimer::maxDuty)
-            requested=ManualHeatTimer::maxDuty;
+        if(p.mode==HeatMode::ChargePreheat&&requested<kLowPowerHeatDuty)
+            requested=kLowPowerHeatDuty;
         // New frost mode may run from the battery. Also keep power low when
         // the positive offset guard suggests warmer cells than reported.
-        if((p.onBattery||(p.mode==HeatMode::ChargePreheat&&comp.guardC>0.0f))&&
-            requested>ManualHeatTimer::maxDuty)
-            requested=ManualHeatTimer::maxDuty;
+        if(!p.manualMode&&(p.onBattery||(p.mode==HeatMode::ChargePreheat&&comp.guardC>0.0f))&&
+            requested>kLowPowerHeatDuty)
+            requested=kLowPowerHeatDuty;
         const unsigned hottestLimit = t <= 20 ? 255u : unsigned((25 - t) * 51.0f);
         const unsigned target = requested < hottestLimit ? requested : hottestLimit;
 
         // Safety-induced reductions are immediate. Only an ordinary manual
         // regulator adjustment may step down gradually, inside the unchanged
-        // hottest-cell and manual power ceilings. AUTO is unchanged.
-        const unsigned safeLimit=p.manualMode && hottestLimit>ManualHeatTimer::maxDuty?
-            ManualHeatTimer::maxDuty:hottestLimit;
+        // hottest-cell limit. AUTO is unchanged.
+        const unsigned safeLimit=hottestLimit;
         for (unsigned z = 0; z < 3; ++z) {
 
             if (p.zone[z] != HeatBlock::None) {
