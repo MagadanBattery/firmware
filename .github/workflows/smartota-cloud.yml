@@ -7,31 +7,31 @@ on:
         description: Firmware build number
         required: true
         type: string
-        default: "6"
+        default: "11"
       run_id:
         description: Verified compile run ID
         required: true
         type: string
-        default: "51322165184"
+        default: "51691571418"
       artifact_id:
         description: Exact artifact ID
         required: true
         type: string
-        default: "17658670569"
+        default: "17811236518"
       commit_sha:
         description: Exact source commit SHA
         required: true
         type: string
-        default: "b7a8d3a1ee60d92bb8d096fb7d68ad9c46d941dd"
+        default: "639ccef8a85614a6ad3930d1449de567f93c41a3"
       archive_sha256:
         description: Exact archive SHA256
         required: true
         type: string
-        default: "eba2714fdf57dfa121c6c5fce0210f09d6f8082908738caf3ccfb0c4cba601ee"
+        default: "8d4647402ef128111daf31e2f6e4ee993713f331e1faa4ef39348589681e6d3d"
       dry_run:
-        description: Verify signature only (no release)
+        description: Verify only (unchecked = create a signed draft for owner review)
         type: boolean
-        default: true
+        default: false
 permissions:
   contents: read
   actions: read
@@ -154,7 +154,7 @@ jobs:
               raise SystemExit("Invalid signing key format")
           need(len(vals[0])==384 and base64.b64encode(vals[0]).decode()==os.environ["EXPECTED_PUBLIC_MODULUS"] and vals[1]==b"\x01\x00\x01","Signing key does not match device")
           key=der(48, integer(b"\x00")+b"".join(integer(v) for v in vals))
-          payload=json.dumps(dict(schema=2,target="MagadanBattery-2-ESP32S3-N16R8",build=meta["build"],size=meta["size"],sha256=meta["sha256"],notes="MagadanBattery DEV6 build "+str(meta["build"])+". Cloud signed; operator review required."),separators=(",",":"),ensure_ascii=True)
+          payload=json.dumps(dict(schema=2,target="MagadanBattery-2-ESP32S3-N16R8",build=meta["build"],size=meta["size"],sha256=meta["sha256"],notes="MagadanBattery build "+str(meta["build"])+". Cloud signed; operator review required."),separators=(",",":"),ensure_ascii=True)
           with tempfile.TemporaryDirectory() as d:
               d=pathlib.Path(d)
               k=d/"key.der"; k.write_bytes(key); k.chmod(0o600)
