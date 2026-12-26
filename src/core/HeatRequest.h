@@ -49,17 +49,18 @@ inline HeatRequest evaluateHeatRequest(const SystemSnapshot& s, uint32_t now) {
         r.reason=RequestReason::SocUnknown;return r;
     }
     if(b.soc<=20.0f){r.reason=RequestReason::SocLow;return r;}
-    if(!s.environmentFresh||now-s.environmentSampleMs>5000u||!isfinite(s.environmentTemp)){
+    if(!s.environmentFresh||!s.environmentSht40||now-s.environmentSampleMs>5000u||!isfinite(s.environmentTemp)){
         r.reason=RequestReason::EnvUnknown;return r;
     }
     if(s.environmentTemp>=15.0f){r.reason=RequestReason::EnvWarm;return r;}
     r.reason=RequestReason::None;
     r.enabled=true;
-    // Keep the existing minimum preheat duty and the established -50 C
-    // full-power endpoint, taking the automatic setpoint from ENV.
+    // Linear actual PWM: -50 C = full on; +15 C = off.
+    // 255 encodes all 256 hardware ticks, not a 99.6% endpoint.
     const float fraction=(15.0f-s.environmentTemp)/65.0f;
-    const unsigned duty=fraction>=1.0f?255u:unsigned(fraction*255.0f+0.5f);
-    r.duty=uint8_t(duty<kLowPowerHeatDuty?kLowPowerHeatDuty:duty);
+    const unsigned ticks=fraction>=1.0f?256u:unsigned(fraction*256.0f+0.5f);
+    r.duty=uint8_t(ticks>=255u?255u:ticks);
+    r.enabled=r.duty!=0;
     return r;
 }
 }

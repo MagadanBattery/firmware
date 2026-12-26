@@ -200,7 +200,7 @@ void HeaterOutputs::expire(uint32_t now) {
     if (!validMs_ || now - last_ < validMs_) return;
     // Expired measurement/control lease: turn every output OFF on the
     // watchdog task, but do not permanently disable a functioning driver.
-    // Application must consume this event, requalify and restart from zero.
+    // Application must observe the event and evaluate the current request.
     validMs_ = 0;
     for (uint8_t z = 0; z < 3; ++z) {
         if (!writeDuty(z, 0)) { failOff(); return; }

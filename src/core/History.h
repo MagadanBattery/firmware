@@ -11,7 +11,7 @@ inline void temperatures(const SystemSnapshot& s, float* out) {
     const auto& t = s.temperatures;
     constexpr uint8_t order[] = {3, 1, 0, 2};
     // Display and history preserve individually valid, fresh sensor readings.
-    // SafetySupervisor still requires the complete four-sensor set.
+    // These readings are diagnostics, not heater permission.
     for (unsigned i = 0; i < 4; ++i) {
         const auto j=order[i]; const float v=t.bms[j];
         out[i]=s.battery.frameFresh && t.bmsAgeMs<=2500 && !(t.absentMask&(1u<<j)) &&

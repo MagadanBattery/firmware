@@ -8,7 +8,7 @@ constexpr uint8_t probeForZone[3] = {1, 0, 3}; // DS2, DS1, DS4
 constexpr uint8_t electronicsProbe = 2;         // DS3, monitoring only
 
 // The voltage-correlated offset is a diagnostic estimate, not a sensor.
-// Only a positive auxiliary heating limit may use it.
+// All fields including inhibitHeat and guardC are display/diagnostics only.
 struct TemperatureCompensation {
     float delta = NAN;
     float correction = NAN;
@@ -85,51 +85,39 @@ struct HeatPermit {
     HeatBlock reason = HeatBlock::Disabled;
     HeatBlock zone[3] = {};
     float bmsMinimumC = NAN;
-    float controlMinimumC = NAN; // conservative filtered minimum; raw data stays unchanged
     bool preheatDemand = false;
     bool manualMode = false;
-    // Brief hold for one missing sensor, not a reconstructed measurement.
-    uint32_t graceRemainingMs=0;
-    float graceMaxC=NAN;
     bool reserve = false;
     bool onBattery = false;
-    bool criticalLatched = false;
-    HeatBlock latchedReason = HeatBlock::None;
-    uint32_t faultStableMs = 0;
 };
+// Hardware-rating limit, not a charge setpoint. User-confirmed rating.
+constexpr float kHeaterMaxVoltage=16.0f;
+constexpr uint32_t kPwmWatchdogMs=10000u;
+constexpr uint32_t kInaFreshMs=1250u;
+inline bool heaterVoltageKnown(const InaState& ina,uint32_t now){
+    return ina.fresh && now-ina.sampledMs<=kInaFreshMs &&
+        isfinite(ina.volts[0]) && isfinite(ina.volts[1]) &&
+        ina.volts[0]>=0.0f && ina.volts[1]>=0.0f;
+}
+// A stalled controller receives at most a 10-second grant. Timer expiry
+// can occur sooner; while the loop runs, conditions are checked every pass.
+inline uint32_t heatLeaseMs(const SystemSnapshot& s,const HeatPermit& p,uint32_t now){
+    if(!p.allowed || !p.request.enabled || p.reason!=HeatBlock::None ||
+       (p.mode!=HeatMode::Manual && p.mode!=HeatMode::ChargePreheat) ||
+       s.otaInProgress || s.resetLock || !s.driverReady ||
+       !heaterVoltageKnown(s.ina,now) ||
+       s.ina.volts[0]>kHeaterMaxVoltage || s.ina.volts[1]>kHeaterMaxVoltage)return 0;
+    const auto current=evaluateHeatRequest(s,now);
+    if(!current.enabled || current.mode!=p.request.mode || current.duty!=p.request.duty)return 0;
+    if(p.manualMode){
+        const uint32_t remain=s.manualHeat.remainingMs(now);
+        return remain<kPwmWatchdogMs?remain:kPwmWatchdogMs;
+    }
+    return kPwmWatchdogMs;
+}
 class SafetySupervisor {
 public:
-    HeatPermit evaluate(const SystemSnapshot& s, uint32_t nowMs);
-    void restoreCriticalLatch(HeatBlock reason);
-    void requestCriticalReset();
-    // Any interrupted measurement/actuator cycle must requalify before heating.
-    void requireRecovery() { recoveryPending_=true; recoveryClock_=false; }
-    bool criticalLatched() const { return criticalLatched_; }
-    HeatBlock latchedReason() const { return latchedReason_; }
-private:
-    bool reserve_ = false;
-    HeatMode lastMode_=HeatMode::Off;
-    bool mosTripped_ = false;
-    bool tripped_[3] = {};
-    bool criticalLatched_ = false, resetRequested_ = false;
-    bool wasGloballyValid_ = false, recoveringGlobal_ = false;
-    HeatBlock latchedReason_ = HeatBlock::None;
-    uint32_t faultStableSince_ = 0, globalStableSince_ = 0;
-    uint32_t lastProbeSequence_[3] = {};
-    uint8_t goodProbeSamples_[3] = {};
-    bool coldFilterReady_ = false, hotPending_ = false;
-    float filtered_[4] = {NAN,NAN,NAN,NAN};
-    float coldCandidate_[4] = {NAN,NAN,NAN,NAN};
-    uint32_t coldSince_[4] = {};
-    uint32_t hotSince_ = 0;
-    bool priorAllowed_=false, lastCompleteValid_=false;
-    uint32_t lastCompleteSampleMs_=0;
-    float lastCompleteTemps_[4]={NAN,NAN,NAN,NAN},lastCompleteGuard_=0;
-    bool evalSeen_ = false;
-    uint32_t lastEval_ = 0;
-    bool recoveryPending_ = true;
-    bool recoveryClock_ = false;
-    uint32_t recoverySince_ = 0;
+    HeatPermit evaluate(const SystemSnapshot& s,uint32_t nowMs);
 };
 const char* heatBlockName(HeatBlock b);
 }

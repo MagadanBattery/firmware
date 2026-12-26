@@ -15,34 +15,20 @@ void Application::begin() {
     smartOtaEarlyBoot();
     boardTemperature_.begin(snapshot_);
     snapshot_.heatingEnabled = loadHeatEnabled();
-    faultPrefsReady_ = faultPrefs_.begin("mb-fault", false);
-    if (faultPrefsReady_) {
-        savedLatch_ = faultPrefs_.getBool("latched", false);
-        savedFaultReason_ = faultPrefs_.getUChar("reason", static_cast<uint8_t>(HeatBlock::None));
-        // Remove the obsolete raw mask. Legacy fault reason 19 is migrated once.
-        faultPrefs_.remove("alarm");
-        if (savedLatch_ && savedFaultReason_ == 19) {
-            faultPrefs_.putBool("latched", false);
-            faultPrefs_.putUChar("reason", static_cast<uint8_t>(HeatBlock::None));
-            savedLatch_ = false;
-            savedFaultReason_ = static_cast<uint8_t>(HeatBlock::None);
-            Log.println("[FAULT] Legacy BMS alarm latch cleared; independent safety checks remain active");
-        } else if (savedLatch_) {
-            safety_.restoreCriticalLatch(static_cast<HeatBlock>(savedFaultReason_));
-        }
-    }
-    snapshot_.faultStorageReady = faultPrefsReady_;
+    // Legacy persisted supervisor latches are not consulted. The fault
+    // namespace is left intact for rollback; no new latch is written.
     bms_.begin();
     // DS18B20 permanently retired; report unavailable, not fabricated temperatures.
     snapshot_.temperatures.probesFresh = false;
     snapshot_.temperatures.probesAgeMs = 0xffffffffu;
     for (unsigned i = 0; i < 4; ++i) snapshot_.temperatures.probes[i] = NAN;
-    Log.println("[DS18B20] RETIRED; BMS temperature control only");
+    Log.println("[DS18B20] RETIRED; BMS temperature diagnostics only");
     environment_.begin();
     dashboard_.begin(snapshot_, permit_, heaterOutputs_);
     Log.printf("\n[MagadanBattery] %s | %s\n", MAGADAN_FW_VERSION, MAGADAN_BOARD_NAME);
     Log.println("[SAFETY] AUTOMOTIVE: manual STOP persists across reboot; HEAT ON explicitly resumes.");
-    Log.println("[HEAT CURVE] AUTO only with external voltage >=13.6V, SOC >20%, ENV <+15C; independent output safety retained; MANUAL 10..60 min, PWM 0..100%; calendar auto-start disabled");
+    Log.println("[HEATER GUARD] VBUS_MAX=16.0V PWM_WATCHDOG=10000ms hardware thermostat/BMS independent");
+    Log.println("[HEAT CURVE] AUTO only with external voltage >=13.6V, SOC >20%, SHT40 <+15C; -50C=100%, +15C=0%; INA ceiling 16V; MANUAL 10..60 min, PWM 0..100%; calendar auto-start disabled");
 }
 
 void Application::readConsole() {
@@ -74,7 +60,7 @@ void Application::readConsole() {
                         if(!snapshot_.manualHeat.active(millis())) {
                             heaterOutputs_.allOff();
                             if(startManualHeat(snapshot_,millis(),minutes)) {
-                                heaterControl_=HeaterControl{};safety_.requireRecovery();
+                                heaterControl_=HeaterControl{};
                                 Log.printf("[MANUAL] Timer started: %u min\n",minutes);
                             } else Log.println("[MANUAL] Start rejected");
                         }
@@ -123,7 +109,7 @@ void Application::update() {
     if(s.manualHeat.durationMs && !s.manualHeat.active(now)) {
         s.manualHeat.cancel();s.manualStopReason="TIMEOUT";
         heaterOutputs_.allOff();
-        heaterControl_=HeaterControl{};safety_.requireRecovery();
+        heaterControl_=HeaterControl{};
         Log.println("[MANUAL] Timer expired; heating OFF");
     }
     s.driverReady = heaterOutputs_.ready();
@@ -131,56 +117,20 @@ void Application::update() {
     // A mode change is a fresh start, not a continuation of old PWM duty.
     if(s.manualHeat.active(now)!=lastManualMode_) {
         lastManualMode_=s.manualHeat.active(now);
-        heaterControl_=HeaterControl{};safety_.requireRecovery();
+        heaterControl_=HeaterControl{};
     }
     if (heaterOutputs_.consumeDeadlineExpiry()) {
         heaterControl_ = HeaterControl{};
-        safety_.requireRecovery();
-        Log.println("[RECOVERY] PWM lease expired; outputs OFF, requalifying");
+        Log.println("[RECOVERY] PWM lease expired; outputs OFF until current command is evaluated");
     }
-    if (rebootRequested) safety_.requestCriticalReset();
     permit_ = safety_.evaluate(s, now);
-    if(permit_.manualMode && (permit_.reason==HeatBlock::SocLimit ||
-        permit_.reason==HeatBlock::ManualLowVoltage ||
-        permit_.reason==HeatBlock::ManualTemperature)){
-        // End the session rather than repeatedly restarting as voltage
-        // recovers after a cutoff. AUTO remains intentionally disabled.
-        s.manualStopReason=heatBlockName(permit_.reason);s.manualHeat.cancel();
-        heaterOutputs_.allOff();heaterControl_=HeaterControl{};safety_.requireRecovery();
-        Log.printf("[MANUAL] Session ended: %s\n",s.manualStopReason);
-    }
     heaterControl_.update(s, permit_, now);
-    // Expire PWM independently if BLE, I2C or a slow HTTP client stalls loop().
-    uint32_t validMs = 0;
-    if (permit_.allowed) {
-        validMs = std::min<uint32_t>(750, 2501 - s.battery.frameAgeMs);
-        validMs = std::min<uint32_t>(validMs, 2501 - s.temperatures.bmsAgeMs);
-        validMs = std::min<uint32_t>(validMs, 1251 - (now - s.ina.sampledMs));
-        if(permit_.manualMode)validMs=std::min<uint32_t>(validMs,s.manualHeat.remainingMs(now));
-        else if(permit_.mode==HeatMode::ChargePreheat)
-            validMs=std::min<uint32_t>(validMs,5001u-(now-s.environmentSampleMs));
-        if(permit_.graceRemainingMs)validMs=std::min<uint32_t>(validMs,permit_.graceRemainingMs);
-    }
+    // Independent 10-second watchdog; never outlive a manual timer.
+    const uint32_t validMs=heatLeaseMs(s,permit_,now);
     if (!heaterOutputs_.apply(permit_, heaterControl_.duty, validMs)) {
         s.driverReady = false;
         permit_ = safety_.evaluate(s, now);
         heaterControl_.update(s, permit_, now);
-    }
-    if (faultPrefsReady_ && (savedLatch_ != safety_.criticalLatched() ||
-        savedFaultReason_ != static_cast<uint8_t>(safety_.latchedReason()))) {
-        const bool latch = safety_.criticalLatched();
-        const uint8_t reason = static_cast<uint8_t>(safety_.latchedReason());
-        if (faultPrefs_.putBool("latched", latch) != 1 ||
-            faultPrefs_.putUChar("reason", reason) != 1) {
-            s.faultStorageReady = false;
-            permit_ = safety_.evaluate(s, now);
-            heaterControl_.update(s, permit_, now);
-            heaterOutputs_.apply(permit_, heaterControl_.duty, 0);
-            Log.println("[FAULT] NVS write failed; heating locked OFF");
-        } else {
-            savedLatch_ = latch;
-            savedFaultReason_ = reason;
-        }
     }
     if (rebootRequested) {
         heaterOutputs_.allOff();
@@ -209,7 +159,7 @@ void Application::reportSafety(const HeatPermit& p) {
     {
         const auto comp = temperatureCompensation(snapshot_, now);
         Log.printf(
-            "[TEMP COMP] mode=%s delta=%.3f correction=%.2f guard=%.2f inhibit=%u "
+            "[TEMP COMP] mode=%s delta=%.3f correction=%.2f guard=%.2f diagnosticInhibit=%u "
             "CELL1=%.2f CELL2=%.2f CELL3=%.2f CELL4=%.2f\n",
             comp.mode, comp.delta, comp.correction, comp.guardC,
             static_cast<unsigned>(comp.inhibitHeat),
@@ -248,7 +198,6 @@ void Application::reportSafety(const HeatPermit& p) {
     Log.printf("[SAFETY] heater=%s reason=%s\n",
                   p.allowed ? "PERMITTED" : (p.reason == HeatBlock::None ? "STANDBY" : "BLOCKED"),
                   heatBlockName(p.reason));
-    if (p.criticalLatched) Log.printf("[FAULT] LATCHED reason=%s stable=%lu ms\n",
-        heatBlockName(p.latchedReason), static_cast<unsigned long>(p.faultStableMs));
+
 }
 }

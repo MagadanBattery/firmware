@@ -31,13 +31,10 @@ private:
     InaMonitor ina_;
     BoardTemperature boardTemperature_;
     SourceMonitor source_;
-    Preferences faultPrefs_;
     HeatPermit permit_;
     void readConsole();
     uint32_t lastReportMs_ = 0;
     bool lastManualMode_=false;
-    bool faultPrefsReady_ = false, savedLatch_ = false;
-    uint8_t savedFaultReason_ = 0;
     void reportSafety(const HeatPermit& p);
 };
 }

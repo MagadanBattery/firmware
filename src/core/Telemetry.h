@@ -68,9 +68,6 @@ enum class SourceState : uint8_t { Unknown, Absent, Present, Confirming, Fault }
 // Logical 8-bit PWM: 255 means full ON; the LEDC timer has 256 ticks.
 constexpr unsigned pwmHardwareTicks(uint8_t duty){return duty==255?256u:unsigned(duty);}
 constexpr unsigned pwmDutyForPercent(unsigned pct){return pct>=100?255u:(pct*256u+50u)/100u;}
-// Preserve the previous low-power ceiling for AUTO battery heating,
-// charge-preheat cutback and transient measurement grace.
-constexpr uint8_t kLowPowerHeatDuty=64;
 // RAM-only, wrap-safe timer. A restart can never resume a manual cycle.
 struct ManualHeatTimer {
     static constexpr uint8_t minMinutes=10, maxMinutes=60, maxDuty=255, defaultPower=25;
@@ -103,13 +100,13 @@ struct SystemSnapshot {
     ManualHeatTimer manualHeat;
     const char* manualStopReason="NONE";
     bool faultResetRequested = false;
-    bool faultStorageReady = true;
     bool driverReady = false;
     SourceState externalSource = SourceState::Unknown;
     bool boardTempFresh=false, boardBootTempValid=false;
     float boardTempC=NAN, boardBootTempC=NAN;
     uint32_t boardTempSampleMs=0;
     bool environmentFresh = false;
+    bool environmentSht40 = false; // sensor identity, no AHT20 fallback for AUTO
     uint32_t environmentSampleMs = 0;
     float environmentC = NAN;
     float environmentTemp = NAN;

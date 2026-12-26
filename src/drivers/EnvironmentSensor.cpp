@@ -65,11 +65,11 @@ void EnvironmentSensor::update(SystemSnapshot& s,uint32_t now) {
     float t=NAN,rh=NAN;
     if(read(t,rh)) {
         s.environmentTemp=t;s.humidityPct=rh;s.environmentFresh=true;
-        s.environmentSampleMs=now;
+        s.environmentSampleMs=now;s.environmentSht40=kind_==Kind::Sht40;
         lastGoodMs_=now;failures_=0;
         Log.printf("[ENV] T=%.2f C RH=%.1f%%\n",t,rh);
     } else {
-        s.environmentFresh=false;
+        s.environmentFresh=false;s.environmentSht40=false;
         if(++failures_>=3){kind_=Kind::None;failures_=0;}
         if(lastGoodMs_==0 || now-lastGoodMs_>5000) {
             s.environmentTemp=NAN;s.humidityPct=NAN;

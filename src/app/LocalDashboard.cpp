@@ -304,7 +304,7 @@ void LocalDashboard::manualCommand(){
         s_->manualStopReason="NVS_WRITE_FAILED";
         token_=randomKey();reject(503,"NVS_WRITE_FAILED");return;
     }
-    Log.printf("[MANUAL] Timer started: %u min, %u%% absolute PWM; awaiting live safety qualification\n",minutes,power);
+    Log.printf("[MANUAL] Timer started: %u min, %u%% absolute PWM; command accepted\n",minutes,power);
     token_=randomKey();
     StaticJsonDocument<256> result;
     result["accepted"]=true;result["remainingSec"]=minutes*60u;result["token"]=token_;
@@ -436,15 +436,15 @@ void LocalDashboard::sendState() {
     doc["cellMinV"] = b.frameFresh?b.cellMinV:NAN;
     doc["cellMaxV"] = b.frameFresh?b.cellMaxV:NAN;
     doc["cellVoltageLimits"] = b.cellVoltageLimitsValid;
-    doc["tempGrace"] = p.graceRemainingMs!=0;
+    doc["tempGrace"] = false; // legacy UI compatibility, no grace state
     doc["driver"] = outputs_->ready();
     doc["reason"] = heatBlockName(outputs_->ready() ? p.reason : HeatBlock::Driver);
     doc["demand"] = p.preheatDemand;
     doc["battery"] = p.onBattery;
     doc["reserve"] = p.reserve;
-    doc["faultLatched"] = p.criticalLatched;
-    doc["faultReason"] = p.criticalLatched ? heatBlockName(p.latchedReason) : nullptr;
-    doc["faultStableMs"] = p.faultStableMs;
+    doc["faultLatched"] = false; // legacy UI compatibility, no latch state
+    doc["faultReason"] = nullptr;
+    doc["faultStableMs"] = 0;
     doc["profile"] = b.profileVerified;
     doc["baseProfile"] = b.baseProfileVerified;
     doc["cellLimits"] = b.cellLimitsApproved;

@@ -40,7 +40,7 @@ public:
     void pause(const char* reason="PAUSED"){calendar.pause();status=reason;}
     int dueSlot(SystemSnapshot& s,uint32_t now){
         if(!calendar.armed())return -1;
-        if(s.otaInProgress||s.resetLock||!s.faultStorageReady){pause("PAUSED");return -1;}
+        if(s.otaInProgress||s.resetLock){pause("PAUSED");return -1;}
         const uint64_t epoch=time(nullptr);
         const uint8_t mask=calendar.due(epoch,now);
         if(!calendar.armed()){status="CLOCK_ERROR";return -1;}
