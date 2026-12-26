@@ -65,12 +65,13 @@ by('timerTabNow').onclick=()=>showTab('now');by('timerTabPlan').onclick=()=>show
 by('timerSelectNow').onclick=close;
 by('timerStartNow').onclick=()=>{if(!state||busy||powerBusy||state.manualActive||by('manualStart').dataset.action!=='start'||by('manualStart').disabled)return;close();by('manualStart').click()};
 function observe(s){device=s;put('timerScheduleBadge',s.scheduleArmed?'Расписание активно ›':'4 расписания ›');if(config&&config.armed!==!!s.scheduleArmed&&!loading){config.armed=!!s.scheduleArmed;config.status=config.armed?'ARMED':'PAUSED';by('timerArm').textContent=config.armed?'Приостановить расписание':'Активировать расписание';put('timerPlanStatus',statusText[config.status])}by('timerStartNow').disabled=!!(s.manualActive||!s.driver||s.otaActive||by('manualStart').dataset.action!=='start'||by('manualStart').disabled);dial.setAttribute('aria-disabled',String(!!s.manualActive));if(s.manualActive)put('timerNowStatus','Текущий таймер уже запущен. Для изменения длительности остановите его.');else put('timerNowStatus','Мощность задаётся основным регулятором ШИМ.')}
-const statusText={PAUSED:'Расписание на паузе',ARMED:'Расписание активно',STARTED:'Запрос по расписанию принят · действуют защиты',SKIPPED:'Последний запуск пропущен',CLOCK_ERROR:'Часы не подтверждены',STORAGE_ERROR:'Не удалось сохранить расписание'};
+const statusText={DISABLED_BY_POLICY:'Автозапуск по расписанию отключён; обычный таймер доступен',PAUSED:'Расписание на паузе',ARMED:'Расписание активно',STARTED:'Запрос по расписанию принят · действуют защиты',SKIPPED:'Последний запуск пропущен',CLOCK_ERROR:'Часы не подтверждены',STORAGE_ERROR:'Не удалось сохранить расписание'};
 function render(){
  if(!config)return;
  const box=by('timerSlots');box.replaceChildren();
  config.slots.forEach((v,i)=>{const b=document.createElement('button');b.type='button';b.className='timer-slot';b.dataset.enabled=String(v.enabled);const t=document.createElement('strong');t.textContent=fmtTime(v.hour,v.minute);const label=document.createElement('span');label.textContent='Запуск '+(i+1);const detail=document.createElement('small');detail.textContent=dayLabel(v.days)+' · '+v.duration+' мин · '+v.power+'%';label.appendChild(detail);const st=document.createElement('i');st.textContent=v.enabled?'Вкл ›':'Выкл ›';b.append(t,label,st);b.onclick=()=>editSlot(i);box.appendChild(b)});
- by('timerArm').textContent=config.armed?'Приостановить расписание':'Активировать расписание';
+ by('timerArm').disabled=config.status==='DISABLED_BY_POLICY';
+ by('timerArm').textContent=config.status==='DISABLED_BY_POLICY'?'Автозапуск отключён':config.armed?'Приостановить расписание':'Активировать расписание';
  put('timerPlanStatus',statusText[config.status]||'—');
  if(Number.isFinite(config.epoch)){const d=new Date((config.epoch+39600)*1000);put('timerClock',fmtTime(d.getUTCHours(),d.getUTCMinutes()))}else put('timerClock','Часы не подтверждены');
 }
@@ -79,7 +80,7 @@ async function send(params){
  if(loading||busy||powerBusy)return false;
  loading=true;
  try{const fresh=await request('state');const data=await request('timers',{method:'POST',headers:{'X-Magadan-Token':fresh.token},body:new URLSearchParams(params)});if(!data||data.slots?.length!==4)throw Error();config=data;render();return true}
- catch(e){put('timerPlanStatus',e.message==='CLOCK_ERROR'?'Время ESP32 не совпадает с телефоном. Проверьте часы.':'Изменения не подтверждены');return false}
+ catch(e){put('timerPlanStatus',e.message==='SCHEDULE_DISABLED'?'Автозапуск по расписанию отключён.':e.message==='CLOCK_ERROR'?'Время ESP32 не совпадает с телефоном. Проверьте часы.':'Изменения не подтверждены');return false}
  finally{loading=false}
 }
 function makeWheel(id,max,onSelect){

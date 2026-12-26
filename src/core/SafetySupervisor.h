@@ -1,5 +1,6 @@
 #pragma once
 #include "Telemetry.h"
+#include "HeatRequest.h"
 
 namespace Magadan {
 // DEV6: fixed ROM slots, zero-based. Zone order LEFT, RIGHT, BOTTOM.
@@ -74,11 +75,13 @@ enum class HeatBlock : uint8_t {
     CellLimits = 25, MosLimits = 26, MosHot = 27, ColdDischarge = 28,
     FaultLatched = 29, RecoveryConfirm = 30, FaultStorage = 31, TempOffsetUnverified = 32, ManualTemperature = 33, ManualLowVoltage = 34, CellVoltageUnknown = 35, SocUnknown = 36
 };
+// Frost is a retired enum value kept for existing diagnostic record compatibility.
 enum class HeatMode : uint8_t { Off, WaitingSource, Frost, ChargePreheat, Manual };
 const char* heatModeName(HeatMode mode);
 struct HeatPermit {
     HeatMode mode=HeatMode::Off;
     bool allowed = false;
+    HeatRequest request; // command policy; not the actuator permission
     HeatBlock reason = HeatBlock::Disabled;
     HeatBlock zone[3] = {};
     float bmsMinimumC = NAN;
@@ -104,7 +107,6 @@ public:
     bool criticalLatched() const { return criticalLatched_; }
     HeatBlock latchedReason() const { return latchedReason_; }
 private:
-    bool frostDemand_ = false, chargeDemand_ = false;
     bool reserve_ = false;
     HeatMode lastMode_=HeatMode::Off;
     bool mosTripped_ = false;

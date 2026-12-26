@@ -1,4 +1,5 @@
 #include "SafetySupervisor.h"
+#include "SourceMonitor.h"
 
 namespace Magadan {
 static bool validTemp(float t) {
@@ -10,7 +11,7 @@ void SafetySupervisor::restoreCriticalLatch(HeatBlock reason) {
     criticalLatched_ = reason == HeatBlock::OverTemperature ||
                        reason == HeatBlock::MatHot || reason == HeatBlock::MosHot;
     latchedReason_ = criticalLatched_ ? reason : HeatBlock::None;
-    frostDemand_=chargeDemand_=reserve_=false;
+    reserve_=false;
     lastMode_=HeatMode::Off;
 }
 
@@ -18,13 +19,15 @@ void SafetySupervisor::requestCriticalReset() { resetRequested_ = true; }
 
 HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     HeatPermit p;
-    p.manualMode=s.manualHeat.active(now);
-    p.mode=p.manualMode?HeatMode::Manual:!s.heatingEnabled?HeatMode::Off:
-        s.externalSource==SourceState::Present?HeatMode::ChargePreheat:
-        s.externalSource==SourceState::Absent?HeatMode::Frost:HeatMode::WaitingSource;
+    p.request=evaluateHeatRequest(s,now);
+    p.manualMode=p.request.mode==RequestMode::Manual;
+    p.preheatDemand=p.request.mode==RequestMode::Auto&&p.request.enabled;
+    p.mode=p.manualMode?HeatMode::Manual:p.request.mode==RequestMode::Off?HeatMode::Off:
+        p.request.reason==RequestReason::SourceLow||p.request.reason==RequestReason::SourceUnknown?
+        HeatMode::WaitingSource:HeatMode::ChargePreheat;
     if(p.mode!=lastMode_){
         // No heat demand or stale PWM hold is inherited from another mode.
-        frostDemand_=chargeDemand_=false;priorAllowed_=false;
+        priorAllowed_=false;
         lastMode_=p.mode;requireRecovery();
     }
     if(evalSeen_ && now-lastEval_>750u) {
@@ -80,6 +83,7 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     }
     float rawMin=INFINITY,rawMax=-INFINITY;
     for(float cell : values)if(isfinite(cell)){rawMin=fminf(rawMin,cell);rawMax=fmaxf(rawMax,cell);}
+    if(tempValid)p.bmsMinimumC=rawMin; // report even while AUTO is waiting for source
     if(p.graceRemainingMs)p.graceMaxC=rawMax+comp.guardC;
     const bool tempUsable=tempValid && !comp.inhibitHeat;
     if (!tempUsable) for (float& candidate : coldCandidate_) candidate=NAN;
@@ -119,6 +123,11 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     if (s.otaInProgress) return stop(HeatBlock::Ota,true);
     if (s.resetLock) return stop(HeatBlock::ResetLock,true);
     if (!s.driverReady) return stop(HeatBlock::Driver,true);
+    // AUTO never becomes autonomous battery heating when the engine stops.
+    // Thermal faults above still take precedence over a mode/status message.
+    if(p.mode==HeatMode::WaitingSource)
+        return stop(p.request.reason==RequestReason::SourceLow?HeatBlock::SourceAbsent:
+                    HeatBlock::SourceUnknown,true);
     if (!b.connected) return stop(HeatBlock::BmsOffline,true);
     if (!bmsFresh) return stop(HeatBlock::BmsStale,true);
     if (b.cellCount!=4) return stop(HeatBlock::CellCount,true);
@@ -145,28 +154,6 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
     p.bmsMinimumC=rawMin;
     p.controlMinimumC=filtered_[0];
     for (float cell : filtered_) p.controlMinimumC=fminf(p.controlMinimumC,cell);
-    const float control=p.controlMinimumC+comp.guardC;
-    // Two independent AUTO modes. Do not carry charge-preheat demand into
-    // battery-only frost protection when the external source disappears.
-    if(p.mode==HeatMode::Frost){
-        chargeDemand_=false;
-        if(control<0.0f)frostDemand_=true;
-        if(control>=10.0f)frostDemand_=false;
-        p.preheatDemand=frostDemand_;
-    } else if(p.mode==HeatMode::ChargePreheat){
-        frostDemand_=false;
-        // The installed BMS retains +7/+10 C settings. Below +7, or when
-        // the charge MOS is off below +10, request preheat without needing
-        // actual charging current. The conservative temperature guard stays.
-        // The physical BMS permits charge based on its own reported sensors,
-        // not our estimate. Use the filtered reported minimum for this target.
-        // The positive guard remains on actual hottest-cell power cutback.
-        const float chargeControl=p.controlMinimumC;
-        if(chargeControl<7.0f||(!b.chargeMosOn&&chargeControl<10.0f))chargeDemand_=true;
-        if(chargeControl>=10.0f||rawMin>=10.0f)chargeDemand_=false;
-        p.preheatDemand=chargeDemand_;
-    } else {frostDemand_=chargeDemand_=false;}
-
     // Source recognition is independent of these electrical/thermal checks.
     // The hardware protection profile is read-only and actual temperature,
     // voltage, MOS state and driver safety still apply to every mode.
@@ -195,10 +182,10 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
           b.packVoltage>=10.0f && b.packVoltage<=14.6f))
         return stop(HeatBlock::PowerFault,true);
 
-    // PRESENT is debounced on source loss. Do not spend the battery reserve
-    // based on a remembered PRESENT when both live bus readings have fallen.
+    // A detected source is voltage evidence, not proof of net charging.
+    // Preserve the existing reserve while the battery actually discharges.
     const bool externalNoDischarge=s.externalSource==SourceState::Present&&
-        ina.volts[0]>=13.60f&&ina.volts[1]>=13.60f&&
+        ina.volts[0]>=SourceMonitor::kPresentVoltage&&ina.volts[1]>=SourceMonitor::kPresentVoltage&&
         isfinite(b.currentA)&&b.currentA>=0.0f;
     const bool socKnown=isfinite(b.soc)&&b.soc>=0.0f&&b.soc<=100.0f;
     // Once the battery reaches the reserve, do not restart on a rounding
@@ -211,10 +198,19 @@ HeatPermit SafetySupervisor::evaluate(const SystemSnapshot& s, uint32_t now) {
 
     if(p.mode==HeatMode::Off)return stop(HeatBlock::Disabled,true);
     if(s.externalSource==SourceState::Fault)return stop(HeatBlock::PowerFault,true);
-    if(!p.manualMode&&p.mode==HeatMode::WaitingSource)
-        return stop(s.externalSource==SourceState::Confirming?HeatBlock::Confirming:HeatBlock::SourceUnknown,true);
+    if(p.mode==HeatMode::ChargePreheat&&!p.request.enabled){
+        switch(p.request.reason){
+            case RequestReason::SocUnknown:return stop(HeatBlock::SocUnknown,true);
+            case RequestReason::SocLow:return stop(HeatBlock::SocLimit,true);
+            case RequestReason::EnvUnknown:return stop(HeatBlock::EnvironmentStale,true);
+            case RequestReason::EnvWarm:return stop(HeatBlock::None,true);
+            default:return stop(HeatBlock::SourceUnknown,true);
+        }
+    }
 
-    const bool requested=p.manualMode||p.preheatDemand;
+    if(p.mode==HeatMode::ChargePreheat&&!validTemp(s.environmentTemp))
+        return stop(HeatBlock::EnvironmentStale,true);
+    const bool requested=p.request.enabled;
     if(requested){
         // MANUAL ignores AUTO demand and charging/charge-MOS status.
         // Any actual net discharge (including uncertain source) is limited

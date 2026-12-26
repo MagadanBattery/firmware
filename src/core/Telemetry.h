@@ -110,6 +110,7 @@ struct SystemSnapshot {
     float boardTempC=NAN, boardBootTempC=NAN;
     uint32_t boardTempSampleMs=0;
     bool environmentFresh = false;
+    uint32_t environmentSampleMs = 0;
     float environmentC = NAN;
     float environmentTemp = NAN;
     float humidityPct = NAN;

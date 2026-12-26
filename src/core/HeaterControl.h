@@ -10,7 +10,13 @@ public:
                 const HeatPermit& p,
                 uint32_t now) {
 
-        if(p.graceRemainingMs && p.allowed && p.reason==HeatBlock::None){
+        // Defense in depth: legacy autonomous mode cannot actuate, even
+        // if a caller accidentally constructs an allowed FROST permit.
+        if(p.mode!=HeatMode::Manual && p.mode!=HeatMode::ChargePreheat){
+            for(unsigned z=0;z<3;++z){duty[z]=0;last_[z]=now;}
+            rampActive_=false;lastStep_=now;nextZone_=0;return;
+        }
+        if(p.graceRemainingMs && p.allowed && p.request.enabled && p.reason==HeatBlock::None){
             // Deliberately do not use a fictitious probe or raise duty.
             // Retain at most the previous duty and the low-power test cap.
             const float maxC=p.graceMaxC;
@@ -20,7 +26,7 @@ public:
                     unsigned((25.0f-maxC)*51.0f);
                 if(limit>kLowPowerHeatDuty)limit=kLowPowerHeatDuty;
             }
-            if(p.manualMode&&limit>s.manualHeat.requestedDuty())limit=s.manualHeat.requestedDuty();
+            if(limit>p.request.duty)limit=p.request.duty;
             for(unsigned z=0;z<3;++z){
                 if(p.zone[z]!=HeatBlock::None)duty[z]=0;
                 else if(duty[z]>limit)duty[z]=limit;
@@ -41,6 +47,7 @@ public:
 
         // Immediate global shutdown.
         if (!p.allowed ||
+            !p.request.enabled ||
             p.reason != HeatBlock::None ||
             !valid ||
             comp.inhibitHeat ||
@@ -68,20 +75,19 @@ public:
                 last_[z] = p.manualMode ? now-1000u : now;
         }
 
-        // AUTO: -50 C -> 255, +10 C -> 0. MANUAL uses the absolute
-        // 0..100% operator request; all safety cutbacks remain mandatory.
-        const float core = p.controlMinimumC +
-            (p.mode==HeatMode::ChargePreheat ? 0.0f : comp.guardC);
-        const float fraction = (10.0f - core) / 60.0f;
-        unsigned requested = p.manualMode ? s.manualHeat.requestedDuty() :
-            (!isfinite(core) || fraction <= 0.0f ? 0u :
-            (fraction >= 1.0f ? 255u : unsigned(fraction * 255.0f + 0.5f)));
-        // A very small duty near +10 C can stall charge preheat indefinitely.
-        // Use the existing low-power test duty as a minimum until the actual
-        // BMS warm threshold is reached; retain hottest-cell cutback below.
-        if(p.mode==HeatMode::ChargePreheat&&requested<kLowPowerHeatDuty)
-            requested=kLowPowerHeatDuty;
-        // New frost mode may run from the battery. Also keep power low when
+        // Logical request is produced separately; this stage may only
+        // reduce it for verified output protection.
+        unsigned requested=p.request.duty;
+        // Retain the old conservative cell-based power ceiling as an
+        // independent cutback; never use BMS to generate the AUTO request.
+        if(!p.manualMode){
+            const float fraction=(10.0f-p.controlMinimumC)/60.0f;
+            unsigned oldLimit=fraction>=1.0f?255u:
+                (isfinite(fraction)&&fraction>0.0f?unsigned(fraction*255.0f+0.5f):0u);
+            if(oldLimit<kLowPowerHeatDuty)oldLimit=kLowPowerHeatDuty;
+            if(requested>oldLimit)requested=oldLimit;
+        }
+        // Preserve the battery-assist cap with external voltage present. Keep power low when
         // the positive offset guard suggests warmer cells than reported.
         if(!p.manualMode&&(p.onBattery||(p.mode==HeatMode::ChargePreheat&&comp.guardC>0.0f))&&
             requested>kLowPowerHeatDuty)

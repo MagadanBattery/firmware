@@ -42,7 +42,7 @@ void Application::begin() {
     dashboard_.begin(snapshot_, permit_, heaterOutputs_);
     Log.printf("\n[MagadanBattery] %s | %s\n", MAGADAN_FW_VERSION, MAGADAN_BOARD_NAME);
     Log.println("[SAFETY] AUTOMOTIVE: manual STOP persists across reboot; HEAT ON explicitly resumes.");
-    Log.println("[HEAT CURVE] AUTO frost -> +10C; MANUAL 10..60 min, PWM 0..100%; 4 schedules require arming");
+    Log.println("[HEAT CURVE] AUTO only with external voltage >=13.6V, SOC >20%, ENV <+15C; independent output safety retained; MANUAL 10..60 min, PWM 0..100%; calendar auto-start disabled");
 }
 
 void Application::readConsole() {
@@ -157,6 +157,8 @@ void Application::update() {
         validMs = std::min<uint32_t>(validMs, 2501 - s.temperatures.bmsAgeMs);
         validMs = std::min<uint32_t>(validMs, 1251 - (now - s.ina.sampledMs));
         if(permit_.manualMode)validMs=std::min<uint32_t>(validMs,s.manualHeat.remainingMs(now));
+        else if(permit_.mode==HeatMode::ChargePreheat)
+            validMs=std::min<uint32_t>(validMs,5001u-(now-s.environmentSampleMs));
         if(permit_.graceRemainingMs)validMs=std::min<uint32_t>(validMs,permit_.graceRemainingMs);
     }
     if (!heaterOutputs_.apply(permit_, heaterControl_.duty, validMs)) {
@@ -235,7 +237,9 @@ void Application::reportSafety(const HeatPermit& p) {
     Log.printf("[ZONES] LEFT=%s RIGHT=%s BOTTOM=%s\n",heatBlockName(p.zone[0]),heatBlockName(p.zone[1]),heatBlockName(p.zone[2]));
     Log.printf("[PWM] GPIO5=%u GPIO6=%u GPIO7=%u driver=%u leaseExpirations=%lu\n",heaterOutputs_.applied(0),heaterOutputs_.applied(1),heaterOutputs_.applied(2),heaterOutputs_.ready(),static_cast<unsigned long>(heaterOutputs_.deadlineExpirations()));
     Log.printf("[HEAT MODE] mode=%s request=%u reserve=%u battery=%u\n",
-                  heatModeName(p.mode),p.preheatDemand,p.reserve,p.onBattery);
+                  heatModeName(p.mode),p.request.enabled,p.reserve,p.onBattery);
+    Log.printf("[HEAT REQUEST] requested=%u duty=%u reason=%s; OUTPUT_PERMIT=%u\n",
+               p.request.enabled,p.request.duty,requestReasonName(p.request.reason),p.allowed);
     Log.printf("[MANUAL] active=%u remaining=%lu s reason=%s lastStop=%s cellMin=%.3f cellMax=%.3f limits=%u\n",p.manualMode,
                   static_cast<unsigned long>((snapshot_.manualHeat.remainingMs(now)+999u)/1000u),
                   heatBlockName(p.reason),snapshot_.manualStopReason,

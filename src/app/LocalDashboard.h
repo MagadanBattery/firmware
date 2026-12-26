@@ -15,7 +15,7 @@ public:
     void begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOutputs& outputs);
     void update();
     void serviceSchedule(uint32_t now);
-    void pauseSchedule(){schedule_.pause();}
+    void pauseSchedule(){schedule_.pause("DISABLED_BY_POLICY");}
 private:
     WebServer server_{80};
     SystemSnapshot* s_ = nullptr;

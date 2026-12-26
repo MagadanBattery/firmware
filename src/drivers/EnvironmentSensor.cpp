@@ -65,6 +65,7 @@ void EnvironmentSensor::update(SystemSnapshot& s,uint32_t now) {
     float t=NAN,rh=NAN;
     if(read(t,rh)) {
         s.environmentTemp=t;s.humidityPct=rh;s.environmentFresh=true;
+        s.environmentSampleMs=now;
         lastGoodMs_=now;failures_=0;
         Log.printf("[ENV] T=%.2f C RH=%.1f%%\n",t,rh);
     } else {

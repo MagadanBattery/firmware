@@ -1,4 +1,5 @@
 #include "SafetySupervisor.h"
+#include "SourceMonitor.h"
 #include "HeaterControl.h"
 #include "DashboardAnalytics.h"
 #include "History.h"
@@ -10,6 +11,8 @@ static SystemSnapshot cold() {
     SystemSnapshot s;
     s.driverReady=true;
     s.externalSource=SourceState::Present;
+    s.environmentFresh=true; s.environmentTemp=-12.0f;
+    s.battery.soc=90;
     auto& b=s.battery;
     b.bleConnected=b.connected=b.frameFresh=b.mosValid=b.baseProfileVerified=b.cellLimitsApproved=b.profileVerified=b.dischargeMosOn=true;
     b.frameAgeMs=100; b.cellCount=4;
@@ -23,6 +26,7 @@ static SystemSnapshot cold() {
 }
 static HeatPermit step(SafetySupervisor& safety, SystemSnapshot& s, uint32_t now) {
     s.ina.sampledMs=now;
+    if(s.environmentFresh)s.environmentSampleMs=now;
     return safety.evaluate(s,now);
 }
 static void blocked(SystemSnapshot s, HeatBlock reason) {
@@ -35,6 +39,47 @@ static void blocked(SystemSnapshot s, HeatBlock reason) {
     assert(!heat.duty[0]&&!heat.duty[1]&&!heat.duty[2]);
 }
 int main() {
+    // Pure policy tests: operator intent remains independent of other
+    // telemetry. Never confuse that intent with a physical power permit.
+    SystemSnapshot intent;
+    intent.heatingEnabled=false;
+    assert(!evaluateHeatRequest(intent,1000).enabled);
+    assert(intent.manualHeat.start(1000,10,50));
+    intent.environmentTemp=99.0f;
+    intent.battery.soc=0.0f;
+    intent.otaInProgress=true;
+    const auto request=evaluateHeatRequest(intent,1000);
+    assert(request.mode==RequestMode::Manual&&request.enabled&&request.duty==128);
+    SafetySupervisor unsafeOutput;
+    assert(!unsafeOutput.evaluate(intent,1000).allowed);
+    assert(intent.manualHeat.adjust(1250,0));
+    assert(!evaluateHeatRequest(intent,1250).enabled);
+    assert(intent.manualHeat.adjust(1500,100));
+    assert(evaluateHeatRequest(intent,1500).duty==255);
+    assert(!evaluateHeatRequest(intent,601000).enabled);
+    intent.manualHeat.cancel();
+    intent=cold();intent.ina.sampledMs=intent.environmentSampleMs=1000;
+    intent.battery.frameFresh=true;
+    intent.battery.soc=21.0f;intent.environmentTemp=14.9f;
+    intent.ina.volts[0]=intent.ina.volts[1]=13.6f;
+    assert(evaluateHeatRequest(intent,1000).enabled);
+    intent.ina.volts[1]=13.599f;assert(!evaluateHeatRequest(intent,1000).enabled);
+    intent.ina.volts[1]=13.6f;intent.battery.soc=20.0f;assert(!evaluateHeatRequest(intent,1000).enabled);
+    intent.battery.soc=20.01f;intent.environmentTemp=15.0f;assert(!evaluateHeatRequest(intent,1000).enabled);
+    intent.environmentTemp=14.99f;assert(evaluateHeatRequest(intent,1000).enabled);
+    // No upper setpoint in the request policy; the independent power protection
+    // must (and does) reject physical overvoltage even when a request exists.
+    intent.ina.volts[0]=intent.ina.volts[1]=16.0f;
+    intent.battery.chargeMosOn=true;
+    assert(evaluateHeatRequest(intent,1000).enabled);
+    blocked(intent,HeatBlock::PowerFault);
+    intent.ina.volts[0]=intent.ina.volts[1]=13.6f;
+    intent.temperatures.bmsFresh=false;intent.temperatures.absentMask=0x0F;
+    assert(evaluateHeatRequest(intent,1000).enabled);
+    blocked(intent,HeatBlock::BmsTemperature);
+    intent.ina.volts[0]=intent.ina.volts[1]=13.25f;
+    assert(!evaluateHeatRequest(intent,1000).enabled);
+    puts("Pure requests: MANUAL timer/duty only, AUTO 13.6V/SOC>20/ENV<15, independent physical protections PASS");
     auto s=cold();
     SafetySupervisor safety;
     HeaterControl heat;
@@ -59,7 +104,7 @@ int main() {
     // stale and invalid readings, implausible calibration circumstances and
     // real thermal faults still block. Mixed offset indications use the
     // existing conservative guard, never a fabricated fixed correction.
-    auto mixed=cold();mixed.ina.volts[0]=14.68f;mixed.ina.volts[1]=13.70f;
+    auto mixed=cold();mixed.ina.volts[0]=14.68f;mixed.ina.volts[1]=13.80f;
     mixed.ina.sampledMs=16500;
     auto c=temperatureCompensation(mixed,16500);
     assert(!c.inhibitHeat && fabsf(c.guardC-8.2f)<0.001f && !isfinite(c.correction));
@@ -72,8 +117,8 @@ int main() {
     auto wide=cold();wide.ina.volts[0]=14.68f;wide.ina.volts[1]=14.0f;
     wide.ina.sampledMs=1000;uint8_t duty[3]={72,72,72};
     assert(isfinite(estimatedHeaterW(wide,duty,1000)));
-    auto bad=cold();bad.ina.volts[0]=10.9f;blocked(bad,HeatBlock::TempOffsetUnverified);
-    bad=cold();bad.ina.volts[1]=NAN;blocked(bad,HeatBlock::TempOffsetUnverified);
+    auto bad=cold();bad.ina.volts[0]=10.9f;blocked(bad,HeatBlock::SourceAbsent);
+    bad=cold();bad.ina.volts[1]=NAN;blocked(bad,HeatBlock::SourceUnknown);
     bad=cold();bad.battery.packVoltage=13.31f;blocked(bad,HeatBlock::TempOffsetUnverified);
     bad=cold();bad.battery.currentA=0.25f;blocked(bad,HeatBlock::TempOffsetUnverified);
     bad=cold();bad.ina.volts[0]=14.82f;blocked(bad,HeatBlock::TempOffsetUnverified);
@@ -83,11 +128,11 @@ int main() {
     assert(isfinite(t[0])&&isfinite(t[1])&&isfinite(t[2])&&!isfinite(t[3]));
     bad.battery.frameFresh=false;temperatures(bad,t);for(int i=0;i<4;i++)assert(!isfinite(t[i]));
     bad=cold();bad.battery.frameAgeMs=2501;blocked(bad,HeatBlock::BmsStale);
-    bad=cold();bad.ina.fresh=false;blocked(bad,HeatBlock::TempOffsetUnverified);
+    bad=cold();bad.ina.fresh=false;blocked(bad,HeatBlock::SourceUnknown);
     bad=cold();bad.temperatures.bms[0]=40;blocked(bad,HeatBlock::OverTemperature);
     bad=cold();bad.temperatures.bms[0]=32;blocked(bad,HeatBlock::OverTemperature);
     bad=cold();bad.ina.volts[0]=14.6f;bad.ina.volts[1]=14.55f;bad.heatingEnabled=false;blocked(bad,HeatBlock::Disabled);
-    bad=cold();bad.ina.volts[0]=14.6f;bad.ina.volts[1]=14.55f;bad.externalSource=SourceState::Absent;blocked(bad,HeatBlock::SocUnknown);
+    bad=cold();bad.ina.volts[0]=14.6f;bad.ina.volts[1]=14.55f;bad.externalSource=SourceState::Absent;bad.ina.volts[0]=bad.ina.volts[1]=13.2f;blocked(bad,HeatBlock::SourceAbsent);
     bad=cold();bad.battery.dischargeMosOn=false;blocked(bad,HeatBlock::DischargeMosOff);
     bad=cold();bad.battery.cellLimitsApproved=false;blocked(bad,HeatBlock::CellLimits);
     bad=cold();bad.battery.chargeMosOn=true;bad.ina.volts[2]=2.9f;blocked(bad,HeatBlock::PowerFault);
@@ -209,28 +254,61 @@ int main() {
         auto lp=step(logManual,logged,now);
         if(now==4000)assert(lp.allowed);
     }
-    // Battery frost: +6 C no heat; below 0 starts; 60% ends and
-    // a rounding fluctuation must not resume until external charging returns.
+    // AUTO must stay OFF while parked, even when the old frost conditions hold.
     auto a=logged;a.manualHeat.cancel();a.heatingEnabled=true;
     a.externalSource=SourceState::Absent;
     SafetySupervisor frost;HeaterControl frostHeat;
-    for(uint32_t now=1000;now<=2500;now+=250)assert(!step(frost,a,now).allowed);
     for(float& v:a.temperatures.bms)v=-1;
-    for(uint32_t now=2750;now<=46500;now+=250){
+    for(uint32_t now=1000;now<=5000;now+=250){
         auto fp=step(frost,a,now);frostHeat.update(a,fp,now);
-        if(now>=6000)assert(fp.allowed&&fp.mode==HeatMode::Frost&&fp.onBattery);
-        for(auto duty:frostHeat.duty)assert(duty<=kLowPowerHeatDuty);
+        assert(!fp.allowed&&fp.mode==HeatMode::WaitingSource&&fp.reason==HeatBlock::SourceAbsent);
+        for(auto duty:frostHeat.duty)assert(duty==0);
     }
-    a.battery.soc=60;
-    auto fp=step(frost,a,46750);assert(!fp.allowed&&fp.reason==HeatBlock::SocLimit);
-    frostHeat.update(a,fp,46750);for(auto duty:frostHeat.duty)assert(!duty);
-    a.battery.soc=61;assert(step(frost,a,47000).reason==HeatBlock::SocLimit);
     a.externalSource=SourceState::Present;a.battery.currentA=0;
     a.ina.volts[0]=13.92f;a.ina.volts[1]=13.90f;
-    for(uint32_t now=47250;now<=48250;now+=250){
-        auto ep=step(frost,a,now);
-        if(now==48250)assert(ep.allowed&&ep.mode==HeatMode::ChargePreheat&&!ep.onBattery);
+    for(uint32_t now=5250;now<=8250;now+=250){
+        auto ep=step(frost,a,now);frostHeat.update(a,ep,now);
+        if(now==8250)assert(ep.allowed&&ep.mode==HeatMode::ChargePreheat&&!ep.onBattery);
     }
+    assert(frostHeat.duty[0]>0);
+    // Transition to low live voltage while PRESENT is still cached.
+    a.ina.volts[0]=13.599f;
+    auto fp=step(frost,a,8500);assert(!fp.allowed&&fp.reason==HeatBlock::SourceAbsent);
+    frostHeat.update(a,fp,8500);for(auto duty:frostHeat.duty)assert(!duty);
+    a.externalSource=SourceState::Absent;
+    a.ina.volts[0]=a.ina.volts[1]=13.25f;
+    for(uint32_t now=8750;now<=12000;now+=250){
+        fp=step(frost,a,now);assert(!fp.allowed&&fp.mode==HeatMode::WaitingSource);
+        frostHeat.update(a,fp,now);for(auto duty:frostHeat.duty)assert(!duty);
+    }
+    // No source confirmation delay; exact threshold on each live channel.
+    SourceMonitor source;
+    auto src=cold();src.ina.volts[0]=src.ina.volts[1]=13.6f;
+    src.ina.sampledMs=1000;source.update(src,1000);
+    assert(src.externalSource==SourceState::Present);
+    src.ina.volts[1]=13.599f;src.ina.sampledMs=1250;source.update(src,1250);
+    assert(src.externalSource==SourceState::Absent);
+    src.ina.volts[1]=13.6f;src.ina.sampledMs=1500;source.update(src,1500);
+    assert(src.externalSource==SourceState::Present);
+    src.ina.fresh=false;source.update(src,1750);assert(src.externalSource==SourceState::Unknown);
+    // ENSURE min SOC and ENV stop, while leaving original BMS protections intact.
+    auto env=cold();env.battery.chargeMosOn=true;env.battery.soc=20;
+    blocked(env,HeatBlock::SocLimit);
+    env.battery.soc=NAN;blocked(env,HeatBlock::SocUnknown);
+    env.battery.soc=21;env.environmentFresh=false;blocked(env,HeatBlock::EnvironmentStale);
+    env.environmentFresh=true;env.environmentTemp=14.9f;
+    SafetySupervisor envSafety;HeaterControl envHeat;
+    for(uint32_t now=1000;now<=3000;now+=250){
+        auto ep=step(envSafety,env,now);envHeat.update(env,ep,now);
+        if(now>=2000)assert(ep.allowed);
+    }
+    assert(envHeat.duty[0]>0);
+    env.environmentTemp=15.0f;
+    auto ep=step(envSafety,env,3250);assert(!ep.allowed&&!ep.preheatDemand);
+    envHeat.update(env,ep,3250);for(auto duty:envHeat.duty)assert(!duty);
+    env.environmentTemp=14.9f;env.environmentSampleMs=1;env.ina.sampledMs=6002;
+    ep=envSafety.evaluate(env,6002);assert(!ep.allowed&&ep.reason==HeatBlock::EnvironmentStale);
+    puts("AUTO source threshold, immediate loss, no FROST, >20% SOC, ENV +15 C and stale-data stop PASS");
     // Charge preheat at the reported +6 C when the charge MOS is OFF:
     // INA compensation's estimated +8.2 C is a cutback, not a substitute
     // for the BMS's physical charge-enable temperature.
@@ -245,30 +323,32 @@ int main() {
     }
     assert(cph.duty[0]&&cph.duty[1]&&cph.duty[2]);
     for(float& v:cpre.temperatures.bms)v=10;
-    auto cp=step(cps,cpre,6250);assert(!cp.allowed);
+    auto cp=step(cps,cpre,6250);assert(cp.allowed&&cp.request.enabled);
+    cpre.environmentTemp=15.0f;
+    cp=step(cps,cpre,6500);assert(!cp.allowed);
     cph.update(cpre,cp,6250);for(auto duty:cph.duty)assert(!duty);
     // Loss of source at +6 C must not inherit previous charge demand.
     for(float& v:cpre.temperatures.bms)v=6;
     cpre.externalSource=SourceState::Absent;cpre.ina.volts[0]=12.784f;cpre.ina.volts[1]=12.784f;
-    for(uint32_t now=6500;now<=10000;now+=250)assert(!step(cps,cpre,now).allowed);
+    for(uint32_t now=6750;now<=10000;now+=250)assert(!step(cps,cpre,now).allowed);
     // Below LF105 discharge limit, no battery-powered heat, even with high SOC.
     cpre.battery.soc=99;
     for(float& v:cpre.temperatures.bms)v=-37;
-    blocked(cpre,HeatBlock::ColdDischarge);
+    blocked(cpre,HeatBlock::SourceAbsent);
     // External voltage alone does not permit battery discharge below the
     // reserve. A live negative BMS current must enforce the same floor.
     auto net=logged;net.manualHeat.cancel();net.heatingEnabled=true;
     net.externalSource=SourceState::Present;net.battery.chargeMosOn=true;
-    net.battery.currentA=-1;net.battery.soc=60;
+    net.battery.currentA=-1;net.battery.soc=60;net.ina.volts[0]=net.ina.volts[1]=13.9f;
     blocked(net,HeatBlock::SocLimit);
     net.battery.currentA=0;net.ina.volts[0]=12.8f;net.ina.volts[1]=12.8f;
-    blocked(net,HeatBlock::SocLimit);
+    blocked(net,HeatBlock::SourceAbsent);
     // No measurements, even with frost evidence or a manual request, never
     // give a new heater permit.
     auto blind=logged;blind.battery.frameFresh=false;blind.temperatures.bmsFresh=false;
     blind.environmentFresh=true;blind.environmentTemp=-37;
     blocked(blind,HeatBlock::BmsStale);
-    puts("DEV11: actual 6 C manual, two AUTO modes, 60% latch, true BMS preheat target and charge-mos-off PASS");
+    puts("DEV11: actual 6 C manual, AUTO external only, 60% discharge reserve, ENV request target and charge-mos-off PASS");
     // A single explicitly missing sensor permits a bounded hold of existing
     // low power, never an increase. Three missing sensors do not.
     a=m;a.heatingEnabled=false;a.boardTempFresh=true;a.boardTempC=-10;
@@ -285,5 +365,5 @@ int main() {
     held.update(a,gp,6250);assert(held.duty[0]<=previousDuty);
     gp=step(grace,a,7500);assert(!gp.allowed && gp.reason==HeatBlock::BmsTemperature);
     held.update(a,gp,7500);for(auto duty:held.duty)assert(!duty);
-    puts("DEV9: manual timer 10..60, battery reserve, cold-discharge protection, AUTO 0/+10, single-sensor grace and timeout PASS");
+    puts("DEV9: manual timer 10..60, battery reserve, cold-discharge protection, AUTO external only, single-sensor grace and timeout PASS");
 }

@@ -57,6 +57,7 @@ void LocalDashboard::begin(SystemSnapshot& s, const HeatPermit& permit, HeaterOu
     driveDiagnostics_.begin(storage_.available());
     ota_.begin(s,outputs);
     schedule_.begin();
+    schedule_.pause("DISABLED_BY_POLICY");
     WiFi.mode(WIFI_AP);
     const uint64_t mac = ESP.getEfuseMac();
     char serial[17];
@@ -160,7 +161,7 @@ void LocalDashboard::resetFault() {
         server_.header("X-Magadan-Token") != token_) { server_.send(403); return; }
     if (s_->otaInProgress || s_->resetLock) { server_.send(409); return; }
     s_->resetLock=true;
-    schedule_.pause();
+    schedule_.pause("DISABLED_BY_POLICY");
     s_->manualHeat.cancel();
     outputs_->allOff();
     s_->faultResetRequested = true;
@@ -204,7 +205,7 @@ void LocalDashboard::command() {
     s_->manualStopReason=value=="0"?"OPERATOR_STOP":"NONE";
     outputs_->allOff();
     if (value == "0") {
-        if(server_.arg("scope")!="session")schedule_.pause();
+        if(server_.arg("scope")!="session")schedule_.pause("DISABLED_BY_POLICY");
         s_->heatingEnabled=false;
         if (!saveHeatEnabled(false)) { token_=randomKey(); server_.send(503); return; }
     } else {
@@ -219,18 +220,10 @@ void LocalDashboard::command() {
     server_.send(204);
 }
 
-void LocalDashboard::serviceSchedule(uint32_t now) {
-    const int index=schedule_.dueSlot(*s_,now);
-    if(index<0)return;
-    const auto& slot=schedule_.calendar.config.slots[index];
-    outputs_->allOff();
-    if(startManualHeat(*s_,now,slot.duration,slot.power)){
-        schedule_.status="STARTED";
-        Log.printf("[SCHEDULE] Slot %d started: %u min, %u%%; live safety qualification required\n",index+1,slot.duration,slot.power);
-    }else{
-        schedule_.status="SKIPPED";
-        Log.printf("[SCHEDULE] Slot %d rejected\n",index+1);
-    }
+void LocalDashboard::serviceSchedule(uint32_t /*now*/) {
+    // No unattended start may create a MANUAL session. Preserve saved slots
+    // for the owner, but do not execute or arm calendar-triggered heating.
+    if(schedule_.calendar.armed())schedule_.pause("DISABLED_BY_POLICY");
 }
 
 void LocalDashboard::sendSchedule(){
@@ -252,7 +245,7 @@ void LocalDashboard::sendSchedule(){
 
 void LocalDashboard::scheduleCommand(){
     const String action=server_.arg("action");
-    if(action=="pause"){schedule_.pause();sendSchedule();return;}
+    if(action=="pause"){schedule_.pause("DISABLED_BY_POLICY");sendSchedule();return;}
     if(s_->otaInProgress||s_->resetLock){server_.send(409,"application/json","{\"error\":\"RESET_LOCK\"}");return;}
     auto number=[&](const char* key,uint32_t limit,uint32_t& result){
         const String v=server_.arg(key);
@@ -274,11 +267,9 @@ void LocalDashboard::scheduleCommand(){
         sendSchedule();return;
     }
     if(action=="arm"){
-        uint32_t epoch;
-        if(!number("epoch",UINT32_MAX,epoch)||!weekly_.sync(epoch)||!schedule_.arm(epoch,millis())){
-            server_.send(409,"application/json","{\"error\":\"CLOCK_ERROR\"}");return;
-        }
-        sendSchedule();return;
+        schedule_.pause("DISABLED_BY_POLICY");
+        server_.send(409,"application/json","{\"error\":\"SCHEDULE_DISABLED\"}");
+        return;
     }
     server_.send(400);
 }
@@ -438,6 +429,9 @@ void LocalDashboard::sendState() {
     doc["manualPower"] = s.manualHeat.powerPct;
     doc["manualRequestedDuty"] = s.manualHeat.requestedDuty();
     doc["heatMode"] = heatModeName(p.mode);
+    doc["heatRequested"] = p.request.enabled;
+    doc["heatRequestedPwm"] = p.request.duty;
+    doc["heatRequestReason"] = requestReasonName(p.request.reason);
     doc["cellVoltageFresh"] = b.frameFresh&&isfinite(b.cellMinV)&&isfinite(b.cellMaxV);
     doc["cellMinV"] = b.frameFresh?b.cellMinV:NAN;
     doc["cellMaxV"] = b.frameFresh?b.cellMaxV:NAN;

@@ -222,7 +222,8 @@ bool HeaterOutputs::apply(const HeatPermit& permit, const uint8_t (&duty)[3], ui
     bool active = false;
     for (uint8_t z = 0; ready() && z < 3; ++z) {
         // A nonzero request alone cannot energise a blocked zone.
-        const bool allowed = validMs && permit.allowed && permit.reason == HeatBlock::None &&
+        const bool allowed = validMs && permit.allowed && permit.request.enabled && permit.reason == HeatBlock::None &&
+                             (permit.mode == HeatMode::Manual || permit.mode == HeatMode::ChargePreheat) &&
                              permit.zone[z] == HeatBlock::None;
         const uint8_t target = allowed ? duty[z] : 0;
         if (target != applied_[z] && !writeDuty(z, target)) failOff();
