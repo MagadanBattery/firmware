@@ -42,10 +42,10 @@ bool EnvironmentSensor::read(float& t,float& rh) {
     if(Wire.requestFrom(static_cast<int>(address_),6)!=6)return false;
     for(uint8_t i=0;i<6;i++)d[i]=Wire.read();
     if(kind_==Kind::Sht40) {
-        if(crc8(d,2)!=d[2]||crc8(d+3,2)!=d[5])return false;
+        if(crc8(d,2)!=d[2])return false;
         uint16_t rt=(uint16_t(d[0])<<8)|d[1],rhraw=(uint16_t(d[3])<<8)|d[4];
         t=-45.0f+175.0f*rt/65535.0f;
-        rh=-6.0f+125.0f*rhraw/65535.0f;
+        rh=crc8(d+3,2)==d[5] ? -6.0f+125.0f*rhraw/65535.0f : NAN;
     } else {
         if(d[0]&0x80)return false;
         uint32_t hr=(uint32_t(d[1])<<12)|(uint32_t(d[2])<<4)|(d[3]>>4);
@@ -53,8 +53,9 @@ bool EnvironmentSensor::read(float& t,float& rh) {
         rh=hr*100.0f/1048576.0f;
         t=tr*200.0f/1048576.0f-50.0f;
     }
-    if(!isfinite(t)||t<=-55||t>=125||!isfinite(rh)||rh<0||rh>100)return false;
-    rh=fminf(100.0f,fmaxf(0.0f,rh));
+    if(!isfinite(t)||t<=-55||t>=125)return false;
+    // Invalid humidity does not invalidate a verified temperature word.
+    if(isfinite(rh))rh=fminf(100.0f,fmaxf(0.0f,rh));
     return true;
 }
 void EnvironmentSensor::update(SystemSnapshot& s,uint32_t now) {

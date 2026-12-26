@@ -18,7 +18,9 @@ confirmation, not an instrumented verification performed by the developer.
   for AUTO. Linear hardware PWM from -50 C=100% to +15 C=0%; no 25% floor.
   The curve's -50 C endpoint is mathematical, not a certification of SHT40
   accuracy below its specified -40 C operating minimum.
-- Third INA channel and temperature correction are diagnostic only.
+- Third INA channel, humidity, and temperature correction are diagnostic
+  only; failure of their individual readouts does not invalidate a valid
+  CH1/CH2 voltage or SHT40 temperature word.
 - Separate heater bus ceiling: >16 V at either INA bus channel, or no
   trustworthy voltage measurement, turns PWM off. No upper charging setpoint
   is changed; BMS charge/discharge protections remain independent of ESP32.

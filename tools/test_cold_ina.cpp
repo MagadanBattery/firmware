@@ -91,7 +91,8 @@ int main(){
         assert(pwmHardwareTicks(r.duty)==point.ticks);
         check(s,point.ticks!=0,HeatBlock::None);
     }
-    s=input();s.ina.volts[0]=s.ina.volts[1]=13.6f;
+    s=input();s.humidityPct=NAN;s.ina.volts[2]=NAN;
+    s.ina.volts[0]=s.ina.volts[1]=13.6f;
     s.battery.soc=20.01f;check(s,true,HeatBlock::None);
     assert(heatLeaseMs(s,sup.evaluate(s,1000),1000)==10000);
     s.ina.volts[0]=13.599f;check(s,false,HeatBlock::SourceAbsent);

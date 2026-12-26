@@ -17,7 +17,10 @@ public:
 
         InaState sample;
         for (uint8_t i = 0; i < 3; ++i) {
-            if (!readReg(2 + 2*i, value) || (value & 0x8007) || value > 26000) { retryBus(now); return; }
+            if (!readReg(2 + 2*i, value) || (value & 0x8007) || value > 26000) {
+                if(i<2){retryBus(now);return;} // CH1 and CH2 are heater buses
+                continue; // CH3 diagnostic rail may be unavailable
+            }
             sample.volts[i] = (value >> 3) * 0.008f;
         }
         sample.sampledMs = now;
